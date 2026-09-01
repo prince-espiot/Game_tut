@@ -2,56 +2,69 @@
 #define MAINWINDOW_H
 
 #include <QMainWindow>
-#include <QGraphicsScene>
-#include <QSoundEffect>
-#include <QBrush>
-#include "myrect.h"
-#include "score.h"
-#include "health.h"
-#include <QTimer>
-#include <QList>
-#include "DialogWindow.h"
+#include <QGraphicsView>
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
 QT_END_NAMESPACE
 
+class Game;
+class PauseOverlay;
+class GameOverOverlay;
+class TouchControls;
+
+class GameView : public QGraphicsView
+{
+    Q_OBJECT
+public:
+    explicit GameView(QGraphicsScene *scene, QWidget *parent = nullptr);
+
+protected:
+    void resizeEvent(QResizeEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+
+signals:
+    void dragAt(const QPointF &scenePos);
+    void dragEnded();
+};
 
 class MainWindow : public QMainWindow
 {
-  Q_OBJECT
-
+    Q_OBJECT
 public:
-  MainWindow(QWidget *parent = nullptr);
-  ~MainWindow();
-  void playerPos();
-  void spawnEnemy();
-  void showDialogWindow();
-  void closeDialogWindow();
- // MainWindow* w;
+    explicit MainWindow(const QString &playerName, QWidget *parent = nullptr);
+    ~MainWindow() override;
 
-  Score *score;
-  Health *health;
+signals:
+    void returnToMenu();
+
+protected:
+    void resizeEvent(QResizeEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
+    void keyReleaseEvent(QKeyEvent *event) override;
+    void closeEvent(QCloseEvent *event) override;
+
 private slots:
-  //void on_actionNew_triggered();
-  void handleMediaStatusChanged(QMediaPlayer::MediaStatus status);
-  //void onIntroWindowStartGame();
-
-public slots:
-  void restartGame();
-  void closeGame();
-
-
+    void onGameOver(int score);
+    void onPausedChanged(bool paused);
+    void applyShake();
+    void playAgain();
+    void goToMenu();
 
 private:
-  Ui::MainWindow *ui;
-  MyRect *player;
-  QGraphicsScene *scene;
-  QTimer *timer;
-  QGraphicsView *view;
-  DialogWindow *dialogWindow ;
+    void setupOverlays();
+    void layoutOverlays();
+    bool usingTouchControls() const;
 
-
-
+    Ui::MainWindow *ui;
+    Game *game = nullptr;
+    GameView *view = nullptr;
+    PauseOverlay *pauseOverlay = nullptr;
+    GameOverOverlay *gameOverOverlay = nullptr;
+    TouchControls *touch = nullptr;
+    QString playerName;
 };
-#endif // MAINWINDOW_H
+
+#endif

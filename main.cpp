@@ -1,22 +1,31 @@
 #include "mainwindow.h"
 #include "introWindow.h"
+#include "highscorestore.h"
+#include "audiomanager.h"
 
 #include <QApplication>
-
-MainWindow *w;
 
 int main(int argc, char *argv[])
 {
     QApplication a(argc, argv);
+    a.setOrganizationName(QStringLiteral("SkyJet"));
+    a.setApplicationName(QStringLiteral("SkyJet"));
 
-    IntroWindow introWindow;
-    introWindow.show();
+    HighScoreStore::instance().init();
+    AudioManager::instance();
 
-    // Connect the startGameSignal from IntroWindow to the constructor of MainWindow
-    QObject::connect(&introWindow, &IntroWindow::startGameSignal, [&]() {
-        // Call the constructor of MainWindow directly
-        w= new MainWindow();
-        w->show();
+    auto *intro = new IntroWindow;
+    intro->setAttribute(Qt::WA_DeleteOnClose, false);
+    intro->show();
+
+    QObject::connect(intro, &IntroWindow::startGameSignal, intro, [intro](const QString &name) {
+        auto *window = new MainWindow(name);
+        window->setAttribute(Qt::WA_DeleteOnClose);
+        QObject::connect(window, &MainWindow::returnToMenu, intro, [intro]() {
+            intro->showTitle();
+            intro->show();
+        });
+        window->show();
     });
 
     return a.exec();

@@ -2,41 +2,44 @@
 #define INTROWINDOW_H
 
 #include <QMainWindow>
-// Include the header file for the main window
-#include <QLabel>
-#include <QLineEdit>
-#include <QPushButton>
-#include <QVBoxLayout>
-#include <QApplication>
-#include <QSqlQuery>
-#include <QSqlError>
-#include <QSqlTableModel>
-#include <QTableView>
 
+class QStackedWidget;
+class QLineEdit;
+class QTableWidget;
+class QSlider;
+class QCheckBox;
+class QLabel;
 
 class IntroWindow : public QMainWindow
 {
     Q_OBJECT
-
 public:
     explicit IntroWindow(QWidget *parent = nullptr);
-    ~IntroWindow();
 
 signals:
-    void startGameSignal();
+    void startGameSignal(const QString &playerName);
+
+public slots:
+    void showTitle();
 
 private slots:
-    void onStartGameClicked();
-    void onCloseClicked();
+    void onPlayClicked();
+    void onStartClicked();
+    void onHighScoresClicked();
+    void onSettingsClicked();
+    void onVolumeChanged(int value);
+    void onMuteToggled(bool muted);
 
 private:
+    void refreshHighScores();
+    void refreshSettings();
 
-    QLineEdit *nameLineEdit;
-    QLineEdit *ageLineEdit;
-    QPushButton *startGameButton;
-    QPushButton *closeButton;
-
-
+    QStackedWidget *stack = nullptr;
+    QLineEdit *nameEdit = nullptr;
+    QTableWidget *scoresTable = nullptr;
+    QSlider *volumeSlider = nullptr;
+    QCheckBox *muteBox = nullptr;
+    QLabel *volumeValue = nullptr;
 };
 
-#endif // INTROWINDOW_H
+#endif

@@ -1,72 +1,175 @@
 #include "enemy.h"
+#include "enemybullet.h"
+#include "player.h"
+#include "game.h"
+#include "constants.h"
+
 #include <QTimer>
 #include <QGraphicsScene>
-#include <stdlib.h> // rand really large integer
-#include "bullet.h"
-#include <QGraphicsItem>
-#include <QGraphicsPixmapItem>
+#include <QRandomGenerator>
+#include <QList>
 
-
-
-extern MainWindow* w; // extern on the mainwindow that allows decrement of health
-
-Enemy::Enemy(QGraphicsItem* parent) : QObject(), QGraphicsPixmapItem(parent)
+Enemy::Enemy(Type type, QGraphicsItem *parent)
+    : QObject(), QGraphicsPixmapItem(parent), type(type)
 {
-    // Set random position
-    int random_num = rand() % 1000;
-    setPos(random_num, 0);
+    setupSprite();
 
-    // Set pixmap
-    setPixmap(QPixmap(":/images/Resources/jetenemy.png"));
+    const int spriteW = qRound(boundingRect().width());
+    const int maxX = qMax(1, qRound(GameConst::SceneWidth) - spriteW - 4);
+    setPos(QRandomGenerator::global()->bounded(maxX), -boundingRect().height());
+    setZValue(3);
 
-    // Connect timer to move slot
-    timer = new QTimer();
-    connect(timer, &QTimer::timeout, this, QOverload<>::of(&Enemy::move));
+    if (type == Type::Boss)
+        setPos((GameConst::SceneWidth - boundingRect().width()) / 2, -boundingRect().height());
 
-    timer->start(25); // Change this when switching up the levels makes the enermy moves faster
+    moveTimer = new QTimer(this);
+    connect(moveTimer, &QTimer::timeout, this, &Enemy::move);
+    moveTimer->start(GameConst::TickMs);
 
-    bulletTimer = new QTimer();
-    connect(bulletTimer, &QTimer::timeout, this, &Enemy::fireBullet);
-    bulletTimer->start(7000);
+    int fireMs = 0;
+    switch (type) {
+    case Type::Normal: fireMs = 4000; break;
+    case Type::Fast:   fireMs = 0; break;
+    case Type::Tank:   fireMs = 2500; break;
+    case Type::Boss:   fireMs = 1600; break;
+    }
+    if (fireMs > 0) {
+        fireTimer = new QTimer(this);
+        connect(fireTimer, &QTimer::timeout, this, &Enemy::fire);
+        fireTimer->start(fireMs);
+    }
+}
+
+void Enemy::setupSprite()
+{
+    switch (type) {
+    case Type::Normal:
+        setPixmap(scaledPixmap(QStringLiteral(":/images/Resources/jetenemy.png"), 64, 64));
+        hp = maxHp = 1;
+        points = 1;
+        speedY = 4;
+        break;
+    case Type::Fast:
+        setPixmap(scaledPixmap(QStringLiteral(":/images/Resources/enemynigeria.png"), 48, 48));
+        hp = maxHp = 1;
+        points = 2;
+        speedY = 7;
+        break;
+    case Type::Tank:
+        setPixmap(scaledPixmap(QStringLiteral(":/images/Resources/pngfind.com-fighter-jet-png-220137.png"), 86, 70));
+        hp = maxHp = 3;
+        points = 3;
+        speedY = 2.4;
+        break;
+    case Type::Boss:
+        setPixmap(scaledPixmap(QStringLiteral(":/images/Resources/pngfind.com-fighter-jet-png-220137.png"), 150, 120));
+        setTransformOriginPoint(boundingRect().center());
+        setRotation(90);
+        hp = maxHp = 12;
+        points = 15;
+        speedY = 3.2;
+        speedX = 0;
+        break;
+    }
+}
+
+bool Enemy::takeDamage(int amount)
+{
+    hp -= amount;
+    flashHit();
+    if (hp <= 0)
+        return true;
+    setOpacity(0.45 + 0.55 * (qreal(hp) / qreal(maxHp)));
+    return false;
+}
+
+void Enemy::flashHit()
+{
+    setOpacity(0.35);
+    QTimer::singleShot(80, this, [this]() {
+        if (hp > 0)
+            setOpacity(0.45 + 0.55 * (qreal(hp) / qreal(maxHp)));
+    });
 }
 
 void Enemy::move()
 {
-    // Check for collision with the player (MyRect)
-    QList<QGraphicsItem *> collidingItemsList = collidingItems();
-    for (QGraphicsItem *item : collidingItemsList)
-    {
-        if (dynamic_cast<MyRect *>(item))
-        {
-            // Reduce the player's health
-            w->health->decreaseHealth();
+    Game *game = Game::instance();
+    if (game && game->isPaused())
+        return;
+    if (!scene())
+        return;
 
-            // Remove the enemy from the scene
-            scene()->removeItem(this);
-            delete this;
-
-            return;
+    const QList<QGraphicsItem *> hits = collidingItems();
+    for (QGraphicsItem *item : hits) {
+        if (dynamic_cast<Player *>(item)) {
+            if (game)
+                game->damagePlayer(type == Type::Boss ? 2 : 1);
+            if (type != Type::Boss) {
+                const QPointF pos = sceneBoundingRect().center();
+                if (game)
+                    game->onEnemyKilled(this, pos);
+                scene()->removeItem(this);
+                delete this;
+                return;
+            }
         }
     }
 
-    // Move the enemy downwards
-    setPos(x(), y() + 5);
+    if (type == Type::Boss) {
+        const QRectF bounds = sceneBoundingRect();
+        qreal ny = y() + hdir * speedY;
+        const qreal topLimit = 30;
+        const qreal bottomLimit = GameConst::SceneHeight * 0.58;
+        const qreal nextTop = bounds.top() + hdir * speedY;
+        const qreal nextBottom = bounds.bottom() + hdir * speedY;
 
-    // Check if the enemy is out of bounds
-    if (pos().y() > 900)
-    {
-        //w->health->decreaseHealth();
+        if (nextTop < topLimit) {
+            ny += topLimit - nextTop;
+            hdir = 1;
+        } else if (nextBottom > bottomLimit) {
+            ny -= nextBottom - bottomLimit;
+            hdir = -1;
+        }
+
+        const qreal nx = (GameConst::SceneWidth - bounds.width()) / 2
+                         - (bounds.left() - x());
+        setPos(nx, ny);
+        return;
+    }
+
+    setPos(x(), y() + speedY);
+    if (y() > GameConst::SceneHeight + 20) {
         scene()->removeItem(this);
         delete this;
-        qDebug() << "Enemy deleted";
     }
 }
 
-void Enemy::fireBullet()
+void Enemy::fire()
 {
-    // Create a bullet
-    Bullet *bullet = new Bullet();
-    bullet->setPos(x() + pixmap().width() / 2 - bullet->pixmap().width() / 2, y() + pixmap().height());
-    scene()->addItem(bullet);
-}
+    Game *game = Game::instance();
+    if (game && (game->isPaused() || !game->isRunning()))
+        return;
+    if (!scene())
+        return;
 
+    const QRectF bounds = sceneBoundingRect();
+    const QPointF origin(bounds.center().x(), bounds.bottom() - 4);
+
+    auto spawn = [&](qreal vx, qreal vy) {
+        auto *b = new EnemyBullet(vx, vy);
+        b->setPos(origin.x() - b->boundingRect().width() / 2, origin.y());
+        if (game && game->world())
+            b->setParentItem(game->world());
+        else
+            scene()->addItem(b);
+    };
+
+    if (type == Type::Boss) {
+        spawn(-3.2, 7);
+        spawn(0, 8);
+        spawn(3.2, 7);
+    } else {
+        spawn(0, 8);
+    }
+}
