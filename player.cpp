@@ -383,7 +383,6 @@ void Player::clampToScene()
 
 void Player::spawnMuzzleFlash()
 {
-    const QRectF r = sceneBoundingRect();
     const QString path = (rapidFire || spreadShot || plasma || nova)
         ? QStringLiteral(":/studio/fire00.png")
         : QStringLiteral(":/studio/fire16.png");

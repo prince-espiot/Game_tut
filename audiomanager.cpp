@@ -4,6 +4,7 @@
 #include <QUrl>
 #include <QDebug>
 #include <QTimer>
+#include <QGuiApplication>
 #include <QFile>
 #include <QDir>
 #include <QStandardPaths>
@@ -20,6 +21,14 @@ AudioManager::AudioManager(QObject *parent)
     QSettings settings;
     m_volume = settings.value("audio/volume", 0.4).toReal();
     m_muted = settings.value("audio/muted", false).toBool();
+    m_musicVolume = qBound(0.0, settings.value("audio/music", 1.0).toReal(), 1.0);
+    m_sfxVolume = qBound(0.0, settings.value("audio/sfx", 1.0).toReal(), 1.0);
+
+    if (qGuiApp) {
+        connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+            setSuspended(state != Qt::ApplicationActive);
+        });
+    }
 
     audioOutput = new QAudioOutput(this);
     music = new QMediaPlayer(this);
@@ -100,7 +109,7 @@ void AudioManager::playMusic()
     wantMusic = true;
     if (music->source().isEmpty())
         bindMusicSource();
-    if (music->playbackState() == QMediaPlayer::PlayingState)
+    if (m_suspended || music->playbackState() == QMediaPlayer::PlayingState)
         return;
     music->play();
 }
@@ -163,6 +172,33 @@ qreal AudioManager::volume() const
     return m_volume;
 }
 
+void AudioManager::setMusicVolume(qreal volume)
+{
+    m_musicVolume = qBound(0.0, volume, 1.0);
+    QSettings().setValue("audio/music", m_musicVolume);
+    applyVolume();
+}
+
+void AudioManager::setSfxVolume(qreal volume)
+{
+    m_sfxVolume = qBound(0.0, volume, 1.0);
+    QSettings().setValue("audio/sfx", m_sfxVolume);
+    applyVolume();
+}
+
+void AudioManager::setSuspended(bool suspended)
+{
+    if (m_suspended == suspended)
+        return;
+    m_suspended = suspended;
+    if (suspended) {
+        if (music->playbackState() == QMediaPlayer::PlayingState)
+            music->pause();
+    } else if (wantMusic && music->playbackState() != QMediaPlayer::PlayingState) {
+        music->play();
+    }
+}
+
 void AudioManager::setMuted(bool muted)
 {
     m_muted = muted;
@@ -178,8 +214,9 @@ bool AudioManager::isMuted() const
 
 void AudioManager::applyVolume()
 {
-    const qreal v = m_muted ? 0.0 : m_volume;
-    audioOutput->setVolume(v * (m_ducked ? 0.18 : 0.55));
+    const qreal master = m_muted ? 0.0 : m_volume;
+    const qreal v = master * m_sfxVolume;
+    audioOutput->setVolume(master * m_musicVolume * (m_ducked ? 0.18 : 0.55));
     shootSfx->setVolume(v * 0.52);
     shootPlasmaSfx->setVolume(v * 0.62);
     shootNovaSfx->setVolume(v * 0.78);

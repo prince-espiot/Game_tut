@@ -28,6 +28,12 @@ public:
 
     void setVolume(qreal volume);
     qreal volume() const;
+    void setMusicVolume(qreal volume);
+    qreal musicVolume() const { return m_musicVolume; }
+    void setSfxVolume(qreal volume);
+    qreal sfxVolume() const { return m_sfxVolume; }
+    // Called when the app leaves/returns to the foreground: music pauses, nothing plays in the background.
+    void setSuspended(bool suspended);
     void setMuted(bool muted);
     bool isMuted() const;
 
@@ -50,6 +56,9 @@ private:
     QSoundEffect *levelUpSfx = nullptr;
     QSoundEffect *loseSfx = nullptr;
     qreal m_volume = 0.4;
+    qreal m_musicVolume = 1.0;
+    qreal m_sfxVolume = 1.0;
+    bool m_suspended = false;
     bool m_muted = false;
     bool m_ducked = false;
     bool wantMusic = false;

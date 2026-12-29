@@ -96,11 +96,6 @@ MemSnapshot memSnapshot()
     return m;
 }
 
-qint64 physFootprintBytes()
-{
-    return memSnapshot().footprint;
-}
-
 qint64 availableMemoryBytes()
 {
 #ifdef SB_HAVE_OS_PROC

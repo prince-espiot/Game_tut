@@ -21,6 +21,11 @@ set(CMAKE_AUTORCC ON)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Warnings on by default; the tree compiles clean with these.
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    add_compile_options(-Wall -Wextra)
+endif()
+
 find_package(QT NAMES Qt6 Qt5 COMPONENTS Widgets Multimedia REQUIRED)
 find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Widgets Multimedia REQUIRED)
 find_package(Qt6 REQUIRED COMPONENTS Sql)
@@ -127,6 +132,10 @@ set_target_properties(Game_tut PROPERTIES
 if(IOS)
     set(asset_catalog_path "${CMAKE_CURRENT_SOURCE_DIR}/ios/Assets.xcassets")
     target_sources(Game_tut PRIVATE "${asset_catalog_path}")
+    # Privacy manifest (no tracking, no data collected; required-reason APIs declared). Lives at the bundle root.
+    set(privacy_manifest_path "${CMAKE_CURRENT_SOURCE_DIR}/ios/PrivacyInfo.xcprivacy")
+    target_sources(Game_tut PRIVATE "${privacy_manifest_path}")
+    set_source_files_properties("${privacy_manifest_path}" PROPERTIES MACOSX_PACKAGE_LOCATION "")
     set_source_files_properties("${asset_catalog_path}"
         PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     set_target_properties(Game_tut PROPERTIES
@@ -148,4 +157,20 @@ endif()
 
 if(QT_VERSION_MAJOR EQUAL 6)
     qt_finalize_executable(Game_tut)
+endif()
+
+# Tests: cmake -DBUILD_TESTING=ON ... && ctest --output-on-failure   (desktop only)
+option(BUILD_TESTING "Build the unit tests" OFF)
+include(CTest)
+if(BUILD_TESTING AND NOT IOS)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    add_executable(tst_core
+        tests/tst_core.cpp
+        highscorestore.cpp
+        haptics_stub.cpp
+    )
+    target_include_directories(tst_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(tst_core PRIVATE Qt6::Test Qt6::Widgets Qt6::Sql)
+    set_target_properties(tst_core PROPERTIES AUTOMOC ON MACOSX_BUNDLE OFF)
+    add_test(NAME core COMMAND tst_core)
 endif()

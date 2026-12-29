@@ -1,0 +1,9 @@
+# Matches the existing style (Qt-flavoured, 4-space indent, braces on their own line for functions).
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 110
+BreakBeforeBraces: Linux
+AccessModifierOffset: -4
+PointerAlignment: Right
+SortIncludes: Never
+AllowShortFunctionsOnASingleLine: Inline

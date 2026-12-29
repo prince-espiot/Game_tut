@@ -12,6 +12,7 @@
 #include "highscorestore.h"
 #include "diagnostics.h"
 #include "haptics.h"
+#include "accessibility.h"
 
 #include <QGraphicsScene>
 #include <QGraphicsRectItem>
@@ -399,8 +400,10 @@ void Game::damagePlayer(int amount)
     AudioManager::instance().playHit();
     Haptics::hit();
     shake(12);
-    hitFlashMs = 120;
-    hitFlash->setVisible(true);
+    if (!Access::reduceMotion()) {
+        hitFlashMs = 120;
+        hitFlash->setVisible(true);
+    }
 
     if (m_hud->health() <= 0)
         beginDeathSequence();
@@ -758,6 +761,8 @@ void Game::triggerOverdrive()
 
 void Game::shake(int intensity)
 {
+    if (Access::reduceMotion())
+        return;
     shakeIntensity = intensity;
     shakeMs = 220;
 }

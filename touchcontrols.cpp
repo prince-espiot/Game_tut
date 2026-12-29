@@ -119,6 +119,7 @@ TouchControls::TouchControls(QWidget *host)
     hint->hide();
 
     showPads = QSettings().value(QStringLiteral("touch/showPads"), true).toBool();
+    mirrored = QSettings().value(QStringLiteral("touch/leftHanded"), false).toBool();
 
     connect(stick, &JoystickPad::analogMoved, this, &TouchControls::analogMoved);
     connect(fireBtn, &QPushButton::pressed, this, [this]() { emit fireChanged(true); });
@@ -143,6 +144,14 @@ void TouchControls::setPadsVisible(bool on)
     applyVisibility();
 }
 
+void TouchControls::setLeftHanded(bool on)
+{
+    mirrored = on;
+    QSettings().setValue(QStringLiteral("touch/leftHanded"), on);
+    if (lastSize.isValid())
+        reposition(lastSize, lastSafe);
+}
+
 void TouchControls::applyVisibility()
 {
     pauseBtn->setVisible(active);
@@ -161,6 +170,8 @@ void TouchControls::applyVisibility()
 
 void TouchControls::reposition(const QSize &size, const QMargins &safe)
 {
+    lastSize = size;
+    lastSafe = safe;
     const int w = size.width();
     const int h = size.height();
     constexpr int kSafePad = 8; // breathing room beyond the system inset
@@ -192,6 +203,15 @@ void TouchControls::reposition(const QSize &size, const QMargins &safe)
         missileBtn->setGeometry(w - side - msl, h - bottom - msl, msl, msl);
     }
     hint->setGeometry(side + 8, top, w - side * 2 - 16, 48);
+
+    // Left-handed mode swaps the two thumb zones by mirroring the controls across the screen.
+    if (mirrored) {
+        for (QWidget *control : {static_cast<QWidget *>(stick), static_cast<QWidget *>(fireBtn),
+                                 static_cast<QWidget *>(pauseBtn), static_cast<QWidget *>(missileBtn)}) {
+            const QRect g = control->geometry();
+            control->setGeometry(w - g.x() - g.width(), g.y(), g.width(), g.height());
+        }
+    }
 
     pauseBtn->raise();
     missileBtn->raise();

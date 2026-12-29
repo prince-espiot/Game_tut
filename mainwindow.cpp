@@ -319,6 +319,10 @@ void MainWindow::setupOverlays()
     connect(pauseOverlay, &PauseOverlay::muteToggled, this, [](bool muted) {
         AudioManager::instance().setMuted(muted);
     });
+    connect(pauseOverlay, &PauseOverlay::leftHandedToggled, this, [this](bool on) {
+        if (touch)
+            touch->setLeftHanded(on);
+    });
     connect(pauseOverlay, &PauseOverlay::padsToggled, this, [this](bool visible) {
         if (touch)
             touch->setPadsVisible(visible);
@@ -376,7 +380,6 @@ void MainWindow::applySafeArea()
 
 void MainWindow::layoutOverlays()
 {
-    const QSize size = view->size();
     pauseOverlay->setGeometry(view->rect());
     gameOverOverlay->setGeometry(view->rect());
     applySafeArea();

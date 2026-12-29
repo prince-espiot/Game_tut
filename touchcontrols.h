@@ -19,6 +19,8 @@ public:
     bool isActive() const { return active; }
     void setPadsVisible(bool on);
     bool padsVisible() const { return showPads; }
+    void setLeftHanded(bool on);
+    bool leftHanded() const { return mirrored; }
     void reposition(const QSize &size, const QMargins &safe = QMargins());
     void showHint();
 
@@ -39,6 +41,9 @@ private:
     QLabel *hint = nullptr;
     bool active = false;
     bool showPads = true;
+    bool mirrored = false;
+    QSize lastSize;
+    QMargins lastSafe;
 };
 
 #endif
