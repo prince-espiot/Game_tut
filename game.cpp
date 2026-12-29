@@ -9,6 +9,8 @@
 #include "constants.h"
 #include "audiomanager.h"
 #include "fx.h"
+#include "highscorestore.h"
+#include "diagnostics.h"
 
 #include <QGraphicsScene>
 #include <QGraphicsRectItem>
@@ -16,6 +18,7 @@
 #include <QTimer>
 #include <QFont>
 #include <QRandomGenerator>
+#include <QSet>
 #include <QPainterPath>
 #include <QColor>
 #include <QPen>
@@ -38,6 +41,13 @@ Game::Game(QObject *parent)
 {
     s_instance = this;
     m_scene = new QGraphicsScene(this);
+    // Every item in this scene moves every frame - bullets, enemies, meteors,
+    // debris, stars - and items are created and retired constantly. A BSP tree
+    // is built for scenes of mostly *static* items; here it is invalidated and
+    // rebuilt continuously, which is both slow and, per the crash backtrace
+    // (QGraphicsSceneBspTree::climbTree inside paintEvent), where the process
+    // died. Linear iteration over ~50-130 items is cheap and cannot go stale.
+    m_scene->setItemIndexMethod(QGraphicsScene::NoIndex);
     m_scene->setSceneRect(0, 0, GameConst::SceneWidth, GameConst::SceneHeight);
     m_scene->setBackgroundBrush(Qt::black);
 
@@ -64,6 +74,51 @@ Game *Game::instance()
 QGraphicsItem *Game::world() const
 {
     return m_world;
+}
+
+void Game::adaptToViewport(const QSize &viewport)
+{
+    if (viewport.width() < 2 || viewport.height() < 2)
+        return;
+
+    const qreal aspect = qreal(viewport.width()) / qreal(viewport.height());
+    qreal w = GameConst::DesignWidth;
+    qreal h = GameConst::DesignHeight;
+    if (aspect >= GameConst::DesignWidth / GameConst::DesignHeight) {
+        h = GameConst::DesignHeight;
+        w = GameConst::DesignHeight * aspect;
+    } else {
+        w = GameConst::DesignWidth;
+        h = GameConst::DesignWidth / aspect;
+    }
+
+    if (qAbs(w - GameConst::SceneWidth) < 0.5 && qAbs(h - GameConst::SceneHeight) < 0.5)
+        return;
+
+    const qreal oldW = GameConst::SceneWidth;
+    const qreal oldH = GameConst::SceneHeight;
+    GameConst::SceneWidth = w;
+    GameConst::SceneHeight = h;
+    m_scene->setSceneRect(0, 0, w, h);
+
+    if (hitFlash)
+        hitFlash->setRect(0, 0, w, h);
+    if (background)
+        background->relayout();
+    if (atmosphere)
+        atmosphere->relayout();
+    if (m_hud)
+        m_hud->relayout();
+    if (m_player) {
+        m_player->setPos(m_player->x() * (w / oldW), m_player->y() * (h / oldH));
+        m_player->clampToScene();
+    }
+    if (waveBanner && waveBanner->isVisible()) {
+        const QRectF r = waveBanner->boundingRect();
+        waveBanner->setPos((w - r.width()) / 2, h * 0.35);
+        if (bannerPlate)
+            bannerPlate->setPos(waveBanner->pos());
+    }
 }
 
 void Game::createWorld()
@@ -117,6 +172,7 @@ void Game::start()
     levelScore = 0;
     bossActive = false;
     pendingBoss = false;
+    pendingClear = false;
     levelingUp = false;
     rapidFireMs = 0;
     shieldMs = 0;
@@ -124,6 +180,12 @@ void Game::start()
     speedBoostMs = 0;
     slowMoMs = 0;
     doubleScoreMs = 0;
+    plasmaMs = 0;
+    novaMs = 0;
+    combo = 0;
+    comboMs = 0;
+    clearClones();
+    resetRunFlags();
     shakeMs = 0;
     dying = false;
     deathMs = 0;
@@ -137,6 +199,8 @@ void Game::start()
     if (background)
         background->setAlert(false);
     m_hud->reset();
+    m_hud->setBest(HighScoreStore::instance().bestScore());
+    m_hud->setCombo(0);
     m_player->resetState();
     m_player->setVisible(true);
     m_player->setOpacity(1.0);
@@ -145,8 +209,10 @@ void Game::start()
     applyLevelSettings();
     tickTimer->start(GameConst::TickMs);
     spawnTimer->start(spawnIntervalMs);
+    AudioManager::instance().setMusicDuck(false);
     AudioManager::instance().playMusic();
-    showBanner(QStringLiteral("LEVEL 1\nOPEN SPACE"));
+    const QString daily = GameConst::dailyModName();
+    showBanner(QStringLiteral("LEVEL 1\n%1").arg(daily));
     emit pausedChanged(false);
 }
 
@@ -187,6 +253,7 @@ void Game::resume()
 
 void Game::restart()
 {
+    Diag::breadcrumb(QStringLiteral("restart"));
     stop();
     clearWorldItems();
     m_player->resetState();
@@ -197,6 +264,7 @@ void Game::stop()
 {
     running = false;
     paused = false;
+    AudioManager::instance().setMusicDuck(false);
     spawnTimer->stop();
     tickTimer->stop();
     currentShake = QPointF();
@@ -205,6 +273,9 @@ void Game::stop()
 
 void Game::clearWorldItems()
 {
+    Diag::breadcrumb(QStringLiteral("clearWorldItems (%1 children)")
+                         .arg(m_world ? m_world->childItems().size() : -1));
+    clones.clear();
     const QList<QGraphicsItem *> items = m_world->childItems();
     for (QGraphicsItem *item : items) {
         if (item == m_player || item == background)
@@ -227,17 +298,56 @@ void Game::addScore(int points)
 
 void Game::addScoreAt(int points, const QPointF &pos)
 {
-    const int gained = points * scoreMultiplier();
-    addScore(points);
-    const QColor color = scoreMultiplier() > 1 ? QColor(255, 220, 80) : QColor(220, 255, 230);
+    noteKillCombo(pos);
+    hitStop(GameConst::HitStopKillMs);
+    const int extra = combo >= 2 ? combo : 0;
+    const int gained = (points + extra) * scoreMultiplier();
+    addScore(points + extra);
+    const QColor color = combo >= 5 ? QColor(255, 210, 80)
+                                    : (scoreMultiplier() > 1 ? QColor(255, 220, 80) : QColor(220, 255, 230));
     spawnFloatingText(pos, QStringLiteral("+%1").arg(gained), color);
+}
+
+bool Game::playerInvulnerable() const
+{
+    if (odMs > 0)
+        return true;
+    return invuln.isValid() && invuln.elapsed() < GameConst::InvulnMs;
+}
+
+void Game::noteKillCombo(const QPointF &pos)
+{
+    ++combo;
+    comboMs = GameConst::ComboWindowMs;
+    addOverdrive(GameConst::OverdriveKillGain);
+    if (m_hud)
+        m_hud->setCombo(combo);
+    if (combo == 5 || combo == 10 || combo == 15 || (combo >= 20 && combo % 10 == 0)) {
+        spawnFloatingText(pos + QPointF(0, -26), QStringLiteral("COMBO x%1").arg(combo), QColor(255, 214, 80));
+        AudioManager::instance().playCombo();
+        shake(5);
+    }
+    if (combo >= GameConst::ComboMedal)
+        tryUnlockMedal(GameConst::medalKeyCombo(), QStringLiteral("MEDAL  COMBO ACE"));
+}
+
+void Game::breakCombo()
+{
+    if (combo <= 0)
+        return;
+    combo = 0;
+    comboMs = 0;
+    if (m_hud)
+        m_hud->setCombo(0);
 }
 
 void Game::damagePlayer(int amount)
 {
+    if (GameConst::UnlimitedLives)
+        return;
     if (!running || paused || dying)
         return;
-    if (invuln.isValid() && invuln.elapsed() < 800)
+    if (playerInvulnerable())
         return;
 
     if (m_player->hasShield()) {
@@ -249,7 +359,27 @@ void Game::damagePlayer(int amount)
         return;
     }
 
+    // An escort throws itself in front of the shot. The hull is untouched, the
+    // combo survives, and tookHullDamage stays false so a flawless run still
+    // counts - the ship really was not hit. The invulnerability window is what
+    // stops a single bullet stream from eating the whole wing in a few frames.
+    if (PlayerClone *victim = sacrificeClone()) {
+        invuln.restart();
+        hitStop(GameConst::HitStopHurtMs);
+        AudioManager::instance().playHit();
+        shake(9);
+        const QPointF at = m_player->sceneBoundingRect().center();
+        spawnFloatingText(at + QPointF(0, -46), QStringLiteral("CLONE SHIELD"),
+                          QColor(160, 230, 255));
+        destroyClone(victim);
+        updateStatusText();
+        return;
+    }
+
     invuln.restart();
+    hitStop(GameConst::HitStopHurtMs);
+    breakCombo();
+    tookHullDamage = true;
     m_hud->setHealth(m_hud->health() - amount);
     AudioManager::instance().playHit();
     shake(12);
@@ -258,6 +388,25 @@ void Game::damagePlayer(int amount)
 
     if (m_hud->health() <= 0)
         beginDeathSequence();
+}
+
+void Game::destroyClone(PlayerClone *clone)
+{
+    if (!clone || !clones.contains(clone))
+        return;
+    const QPointF pos = clone->sceneBoundingRect().center();
+    spawnExplosion(pos, 0.85);
+    spawnSpark(pos);
+    spawnFloatingText(pos + QPointF(0, -18), QStringLiteral("CLONE DOWN"), QColor(160, 210, 255));
+    AudioManager::instance().playCloneDown();
+    shake(6);
+    clones.removeOne(clone);
+    // retireItem() defers the destructor to the event loop, so a caller part-way
+    // through a collidingItems() snapshot that still holds this pointer stays on
+    // valid memory. PlayerClone binds a retire object, so this really does
+    // deleteLater rather than falling back to an immediate delete.
+    retireItem(clone);
+    updateStatusText();
 }
 
 void Game::onEnemyKilled(Enemy *enemy, const QPointF &pos)
@@ -273,10 +422,29 @@ void Game::onEnemyKilled(Enemy *enemy, const QPointF &pos)
         spawnShockwave(pos);
     AudioManager::instance().playExplosion(boss);
 
+    if (enemy->isGold()) {
+        spawnPowerUpAt(pos);
+        spawnPowerUpAt(pos + QPointF(-28, 8));
+        tryUnlockMedal(GameConst::medalKeyGold(), QStringLiteral("MEDAL  GOLD HUNTER"));
+        return;
+    }
+
+    if (enemy->isAce()) {
+        midBossActive = false;
+        spawnPowerUpKindAt(PowerUp::Kind::SpreadShot, pos + QPointF(-24, 0));
+        spawnPowerUpKindAt(PowerUp::Kind::Clone, pos + QPointF(24, 8));
+        showBanner(QStringLiteral("ACE DOWN"), QColor(255, 180, 70), 1200);
+        if (!paused && running && !dying)
+            spawnTimer->start(spawnIntervalMs);
+        return;
+    }
+
     if (boss) {
         bossActive = false;
         spawnPowerUpAt(pos);
         spawnPowerUpAt(pos + QPointF(36, 10));
+        if (m_level >= 3 && !tookHullDamage)
+            tryUnlockMedal(GameConst::medalKeyFlawless(), QStringLiteral("MEDAL  IRON HEART"));
         if (!levelingUp)
             completeLevel();
         return;
@@ -288,6 +456,13 @@ void Game::onEnemyKilled(Enemy *enemy, const QPointF &pos)
 
 void Game::applyPowerUp(PowerUp::Kind kind)
 {
+    Diag::breadcrumb(QStringLiteral("applyPowerUp %1").arg(int(kind)));
+    if (!running || dying || !m_player)
+        return;
+    if (applyingPowerUp)
+        return;
+    applyingPowerUp = true;
+
     QString label;
     QColor color(180, 220, 255);
     switch (kind) {
@@ -338,12 +513,46 @@ void Game::applyPowerUp(PowerUp::Kind kind)
         break;
     case PowerUp::Kind::Bomb:
         AudioManager::instance().playExplosion(true);
-        detonateBomb();
+        QTimer::singleShot(0, this, [this]() {
+            if (running && !dying)
+                detonateBomb();
+        });
         label = QStringLiteral("BOMB");
         color = QColor(255, 255, 255);
         break;
+    case PowerUp::Kind::Clone:
+        AudioManager::instance().playPowerUp();
+        spawnClones();
+        for (PlayerClone *clone : clones) {
+            if (clone)
+                clone->refreshAssist();
+        }
+        label = QStringLiteral("CLONE");
+        color = QColor(160, 230, 255);
+        break;
+    case PowerUp::Kind::Plasma:
+        AudioManager::instance().playPowerUp();
+        plasmaMs = 9000;
+        m_player->setPlasma(true);
+        label = QStringLiteral("PLASMA");
+        color = QColor(255, 130, 40);
+        break;
+    case PowerUp::Kind::Nova:
+        AudioManager::instance().playPowerUp();
+        novaMs = 8000;
+        m_player->setNova(true);
+        label = QStringLiteral("NOVA");
+        color = QColor(255, 230, 70);
+        break;
+    case PowerUp::Kind::Missile:
+        AudioManager::instance().playPowerUp();
+        m_player->addMissileAmmo(GameConst::MissilePickupAmmo);
+        label = QStringLiteral("MISSILE +%1").arg(GameConst::MissilePickupAmmo);
+        color = QColor(255, 150, 50);
+        break;
     }
-    if (m_player) {
+    pinLoadout(kind);
+    if (m_player && m_player->scene()) {
         spawnFloatingText(m_player->sceneBoundingRect().center() + QPointF(0, -28), label, color);
         spawnSpark(m_player->sceneBoundingRect().center());
     }
@@ -351,19 +560,27 @@ void Game::applyPowerUp(PowerUp::Kind kind)
         atmosphere->pulsePickup(color);
     updateAtmosphere();
     updateStatusText();
+    applyingPowerUp = false;
 }
 
 void Game::spawnExplosion(const QPointF &pos, qreal scale)
 {
     auto *boom = new Explosion(scale, m_world);
     boom->setPos(m_world->mapFromScene(pos));
-    spawnDebris(pos, scale >= 2.0 ? 7 : (scale >= 0.9 ? 3 : 1));
+    if (!isPhoneBuild() || scale >= 1.2) {
+        if (GameConst::EnableGlowFlash) {
+            auto *glow = new GlowFlash(58 * scale, QColor(255, 186, 92), m_world);
+            glow->setPos(m_world->mapFromScene(pos));
+        }
+        spawnDebris(pos, isPhoneBuild() ? 2 : (scale >= 2.0 ? 7 : (scale >= 0.9 ? 3 : 1)));
+    }
 }
 
 void Game::onEnemyHit(const QPointF &pos)
 {
     spawnSpark(pos);
-    shake(3);
+    if (!isPhoneBuild())
+        shake(3);
 }
 
 void Game::spawnSpark(const QPointF &pos)
@@ -378,6 +595,69 @@ void Game::spawnAfterimage(Player *from)
         return;
     auto *ghost = new Afterimage(from->pixmap(), from->rotation(), from->transformOriginPoint(), m_world);
     ghost->setPos(from->pos());
+}
+
+void Game::refreshStatus()
+{
+    updateStatusText();
+}
+
+void Game::detonateMissile(const QPointF &pos)
+{
+    Diag::breadcrumb(QStringLiteral("detonateMissile"));
+    const qreal radius = GameConst::MissileBlastRadius;
+    shake(14);
+    hitStop(GameConst::HitStopBigMs);
+    spawnExplosion(pos, 1.8);
+    spawnShockwave(pos);
+    spawnDebris(pos, isPhoneBuild() ? 3 : 8);
+    AudioManager::instance().playExplosion(true);
+    if (atmosphere)
+        atmosphere->pulseWipe(QColor(255, 150, 50));
+
+    QList<Enemy *> ships;
+    QList<Meteor *> rocks;
+    QList<EnemyBullet *> shots;
+    QList<SupplyCrate *> crates;
+    for (QGraphicsItem *item : m_world->childItems()) {
+        const QPointF center = item->sceneBoundingRect().center();
+        if (qHypot(center.x() - pos.x(), center.y() - pos.y()) > radius)
+            continue;
+        if (auto *enemy = dynamic_cast<Enemy *>(item))
+            ships.append(enemy);
+        else if (auto *meteor = dynamic_cast<Meteor *>(item))
+            rocks.append(meteor);
+        else if (auto *shot = dynamic_cast<EnemyBullet *>(item))
+            shots.append(shot);
+        else if (auto *crate = dynamic_cast<SupplyCrate *>(item))
+            crates.append(crate);
+    }
+
+    for (Enemy *enemy : ships) {
+        if (!enemy || !enemy->scene())
+            continue;
+        const QPointF ep = enemy->sceneBoundingRect().center();
+        if (enemy->takeDamage(GameConst::MissileDamage)) {
+            onEnemyKilled(enemy, ep);
+            retireItem(enemy);
+        } else {
+            onEnemyHit(ep);
+        }
+    }
+    for (Meteor *meteor : rocks) {
+        if (!meteor || !meteor->scene())
+            continue;
+        const QPointF mp = meteor->sceneBoundingRect().center();
+        addScoreAt(2, mp);
+        spawnExplosion(mp, 0.7);
+        retireItem(meteor);
+    }
+    for (EnemyBullet *shot : shots)
+        retireItem(shot);
+    for (SupplyCrate *crate : crates) {
+        if (crate && crate->scene())
+            openCrate(crate);
+    }
 }
 
 void Game::spawnShockwave(const QPointF &pos)
@@ -403,6 +683,60 @@ void Game::spawnFloatingText(const QPointF &pos, const QString &text, const QCol
     label->setPos(local.x() - label->boundingRect().width() / 2, local.y() - 10);
 }
 
+void Game::hitStop(int ms)
+{
+    // Take the longest request rather than accumulating, so a chain of kills
+    // punctuates the action instead of stuttering it to a halt.
+    hitStopMs = qMax(hitStopMs, ms);
+}
+
+bool Game::overdriveReady() const
+{
+    return odCharge >= GameConst::OverdriveMax && odMs <= 0;
+}
+
+void Game::addOverdrive(int amount)
+{
+    if (!running || dying || odMs > 0)
+        return;
+    const bool wasReady = overdriveReady();
+    odCharge = qBound(0, odCharge + amount, GameConst::OverdriveMax);
+    if (m_hud)
+        m_hud->setOverdrive(odCharge, GameConst::OverdriveMax, false);
+    if (!wasReady && overdriveReady()) {
+        // Touch builds have no spare input for this: the keyboard trigger is
+        // Shift and double-tap is already the missile. Rather than show a meter
+        // that cannot be spent, fire it on the player's behalf the moment it
+        // fills. Keyboard players keep the timing decision.
+        if (usesTouchUi()) {
+            triggerOverdrive();
+            return;
+        }
+        showBanner(QStringLiteral("OVERDRIVE READY"), QColor(130, 240, 255), 1100);
+        AudioManager::instance().playPowerUp();
+    }
+}
+
+void Game::triggerOverdrive()
+{
+    if (!running || paused || dying || !overdriveReady())
+        return;
+    Diag::breadcrumb(QStringLiteral("triggerOverdrive"));
+    odCharge = 0;
+    odMs = GameConst::OverdriveMs;
+    if (m_player)
+        m_player->setOverdrive(true);
+    if (m_hud)
+        m_hud->setOverdrive(0, GameConst::OverdriveMax, true);
+    if (atmosphere)
+        atmosphere->pulseWipe(QColor(120, 220, 255));
+    showBanner(QStringLiteral("OVERDRIVE"), QColor(130, 240, 255), 900);
+    AudioManager::instance().playShield();
+    shake(11);
+    hitStop(GameConst::HitStopBigMs);
+    updateStatusText();
+}
+
 void Game::shake(int intensity)
 {
     shakeIntensity = intensity;
@@ -414,19 +748,54 @@ void Game::tick()
     if (!running)
         return;
 
+    // Frame timing and a once-a-second state sample. A long worst-frame is what
+    // the iOS watchdog kills for; a falling memory headroom is what the memory
+    // killer kills for. The two look identical from the outside.
+    if (frameClock.isValid())
+        Diag::noteFrameMs(int(frameClock.elapsed()));
+    frameClock.restart();
+    ++framesThisSecond;
+    if (!heartbeatClock.isValid())
+        heartbeatClock.start();
+    if (heartbeatClock.elapsed() >= 1000) {
+        Diag::heartbeat(m_scene ? int(m_scene->items().size()) : -1,
+                        m_level, m_score, framesThisSecond);
+        framesThisSecond = 0;
+        heartbeatClock.restart();
+    }
+
     if (paused) {
         currentShake = QPointF();
         return;
+    }
+
+    if (hitStopMs > 0)
+        hitStopMs = qMax(0, hitStopMs - GameConst::TickMs);
+
+    if (odMs > 0) {
+        odMs -= GameConst::TickMs;
+        if (odMs <= 0) {
+            odMs = 0;
+            if (m_player)
+                m_player->setOverdrive(false);
+            if (m_hud)
+                m_hud->setOverdrive(odCharge, GameConst::OverdriveMax, false);
+            updateStatusText();
+        }
     }
 
     if (dying) {
         deathMs -= GameConst::TickMs;
     } else if (m_player && m_player->isVisible()) {
         m_player->tick();
+        if (playerInvulnerable())
+            m_player->setOpacity((invuln.elapsed() / 80) % 2 == 0 ? 0.35 : 1.0);
+        else if (m_player->opacity() < 1.0)
+            m_player->setOpacity(1.0);
     }
 
     if (!dying) {
-        if (rapidFireMs > 0) {
+        if (rapidFireMs > 0 && !loadoutHas(PowerUp::Kind::RapidFire)) {
             rapidFireMs -= GameConst::TickMs;
             if (rapidFireMs <= 0) {
                 rapidFireMs = 0;
@@ -434,7 +803,7 @@ void Game::tick()
                 updateStatusText();
             }
         }
-        if (shieldMs > 0) {
+        if (shieldMs > 0 && !loadoutHas(PowerUp::Kind::Shield)) {
             shieldMs -= GameConst::TickMs;
             if (shieldMs <= 0) {
                 shieldMs = 0;
@@ -442,7 +811,7 @@ void Game::tick()
                 updateStatusText();
             }
         }
-        if (spreadShotMs > 0) {
+        if (spreadShotMs > 0 && !loadoutHas(PowerUp::Kind::SpreadShot)) {
             spreadShotMs -= GameConst::TickMs;
             if (spreadShotMs <= 0) {
                 spreadShotMs = 0;
@@ -450,7 +819,7 @@ void Game::tick()
                 updateStatusText();
             }
         }
-        if (speedBoostMs > 0) {
+        if (speedBoostMs > 0 && !loadoutHas(PowerUp::Kind::SpeedBoost)) {
             speedBoostMs -= GameConst::TickMs;
             if (speedBoostMs <= 0) {
                 speedBoostMs = 0;
@@ -458,19 +827,57 @@ void Game::tick()
                 updateStatusText();
             }
         }
-        if (slowMoMs > 0) {
+        if (slowMoMs > 0 && !loadoutHas(PowerUp::Kind::SlowMo)) {
             slowMoMs -= GameConst::TickMs;
             if (slowMoMs <= 0) {
                 slowMoMs = 0;
                 updateStatusText();
             }
         }
-        if (doubleScoreMs > 0) {
+        if (doubleScoreMs > 0 && !loadoutHas(PowerUp::Kind::DoubleScore)) {
             doubleScoreMs -= GameConst::TickMs;
             if (doubleScoreMs <= 0) {
                 doubleScoreMs = 0;
                 updateStatusText();
             }
+        }
+        if (plasmaMs > 0 && !loadoutHas(PowerUp::Kind::Plasma)) {
+            plasmaMs -= GameConst::TickMs;
+            if (plasmaMs <= 0) {
+                plasmaMs = 0;
+                m_player->setPlasma(false);
+                updateStatusText();
+            }
+        }
+        if (novaMs > 0 && !loadoutHas(PowerUp::Kind::Nova)) {
+            novaMs -= GameConst::TickMs;
+            if (novaMs <= 0) {
+                novaMs = 0;
+                m_player->setNova(false);
+                updateStatusText();
+            }
+        }
+        if (!clones.isEmpty())
+            tickClones();
+        if (comboMs > 0) {
+            comboMs -= GameConst::TickMs;
+            if (comboMs <= 0)
+                breakCombo();
+        }
+        if (grazeCoolMs > 0)
+            grazeCoolMs -= GameConst::TickMs;
+        checkSetPieces();
+        tickSetPieces();
+        if (!dailyMedalGiven && m_score >= GameConst::dailyScoreTarget()) {
+            dailyMedalGiven = true;
+            tryUnlockMedal(GameConst::medalKeyDaily(), QStringLiteral("MEDAL  DAILY"));
+        }
+        if (pendingClear && !levelingUp && !bossActive && warningMs <= 0 && !leftoverEnemies()) {
+            pendingClear = false;
+            if (m_level >= 3)
+                beginBossWarning();
+            else
+                completeLevel();
         }
     }
 
@@ -483,6 +890,7 @@ void Game::tick()
                 atmosphere->setWarning(false);
             if (background)
                 background->setAlert(false);
+            AudioManager::instance().setMusicDuck(false);
             spawnBoss();
         }
     }
@@ -535,17 +943,49 @@ void Game::spawnEnemy()
 {
     if (!running || paused || levelingUp || dying || warningMs > 0)
         return;
-    if (bossActive || pendingBoss)
+    if (bossActive || pendingBoss || pendingClear)
         return;
 
+    if (midBossActive || quietMs > 0)
+        return;
+
+    const int roll = QRandomGenerator::global()->bounded(100);
+    if (roll < 5 || (GameConst::todaysMod() == GameConst::DailyMod::GoldRush && roll < 10)) {
+        spawnGoldShip();
+        return;
+    }
+    if (roll < 12) {
+        spawnCrate();
+        return;
+    }
     const int meteorChance = (m_level == 1) ? 12 : (m_level == 2) ? 22 : 36;
-    if (QRandomGenerator::global()->bounded(100) < meteorChance) {
+    const int meteorBoost = (GameConst::todaysMod() == GameConst::DailyMod::MeteorDay) ? 12 : 0;
+    if (QRandomGenerator::global()->bounded(100) < meteorChance + meteorBoost) {
         spawnMeteor();
         return;
     }
 
-    auto *enemy = new Enemy(pickEnemyType(), m_world);
-    Q_UNUSED(enemy);
+    const Enemy::Type type = pickEnemyType();
+    auto *lead = new Enemy(type, m_world);
+    const qreal lx = lead->x();
+    const qreal ly = lead->y();
+
+    const int form = QRandomGenerator::global()->bounded(100);
+    if (m_level >= 4 && form < 22) {
+        spawnWing(type, lx + 72, ly - 18);
+        spawnWing(type, lx - 72, ly - 18);
+    } else if (m_level >= 3 && form < 30) {
+        spawnWing(type, lx + 68, ly - 14);
+    } else if (m_level >= 2 && form < 24) {
+        spawnWing(type, lx + ((form % 2 == 0) ? 62 : -62), ly - 10);
+    }
+}
+
+void Game::spawnWing(Enemy::Type type, qreal x, qreal y)
+{
+    auto *wing = new Enemy(type, m_world);
+    const qreal maxX = qMax(0.0, GameConst::SceneWidth - wing->boundingRect().width());
+    wing->setSpawnPos(qBound(0.0, x, maxX), y);
 }
 
 void Game::spawnMeteor()
@@ -555,6 +995,7 @@ void Game::spawnMeteor()
 
 void Game::spawnBoss()
 {
+    Diag::breadcrumb(QStringLiteral("spawnBoss level %1").arg(m_level));
     bossActive = true;
     pendingBoss = false;
     new Enemy(Enemy::Type::Boss, m_world);
@@ -565,20 +1006,28 @@ void Game::spawnPowerUpAt(const QPointF &pos)
 {
     const int roll = QRandomGenerator::global()->bounded(100);
     PowerUp::Kind kind = PowerUp::Kind::Health;
-    if (roll < 14)
+    if (roll < 10)
         kind = PowerUp::Kind::Health;
-    else if (roll < 28)
+    else if (roll < 20)
         kind = PowerUp::Kind::RapidFire;
-    else if (roll < 40)
+    else if (roll < 30)
         kind = PowerUp::Kind::Shield;
-    else if (roll < 54)
+    else if (roll < 40)
         kind = PowerUp::Kind::SpreadShot;
-    else if (roll < 66)
+    else if (roll < 48)
         kind = PowerUp::Kind::SpeedBoost;
-    else if (roll < 78)
+    else if (roll < 56)
         kind = PowerUp::Kind::SlowMo;
-    else if (roll < 90)
+    else if (roll < 64)
         kind = PowerUp::Kind::DoubleScore;
+    else if (roll < 73)
+        kind = PowerUp::Kind::Clone;
+    else if (roll < 82)
+        kind = PowerUp::Kind::Plasma;
+    else if (roll < 90)
+        kind = PowerUp::Kind::Nova;
+    else if (roll < 96)
+        kind = PowerUp::Kind::Missile;
     else
         kind = PowerUp::Kind::Bomb;
 
@@ -623,7 +1072,7 @@ void Game::applyLevelSettings()
         background->setScrollSpeed(3.4);
         break;
     default:
-        spawnIntervalMs = qMax(700, 1050 - (m_level - 3) * 80);
+        spawnIntervalMs = qMax(GameConst::SpawnIntervalFloorMs, 1050 - (m_level - 3) * 80);
         scoreTarget = 15 + (m_level - 3) * 5;
         background->setScrollSpeed(3.4 + (m_level - 3) * 0.25);
         break;
@@ -634,14 +1083,31 @@ void Game::applyLevelSettings()
 
 void Game::checkLevelProgress()
 {
-    if (levelingUp || bossActive || warningMs > 0 || dying)
+    if (levelingUp || bossActive || warningMs > 0 || dying || pendingBoss || pendingClear)
         return;
-    if (m_level >= 3 && levelScore >= scoreTarget) {
-        beginBossWarning();
+    if (levelScore < scoreTarget)
         return;
+    pendingClear = true;
+    spawnTimer->stop();
+    if (!leftoverEnemies()) {
+        pendingClear = false;
+        if (m_level >= 3)
+            beginBossWarning();
+        else
+            completeLevel();
     }
-    if (levelScore >= scoreTarget)
-        completeLevel();
+}
+
+bool Game::leftoverEnemies() const
+{
+    if (!m_world)
+        return false;
+    for (QGraphicsItem *item : m_world->childItems()) {
+        auto *enemy = dynamic_cast<Enemy *>(item);
+        if (enemy && !enemy->isBoss())
+            return true;
+    }
+    return false;
 }
 
 void Game::beginBossWarning()
@@ -650,6 +1116,7 @@ void Game::beginBossWarning()
         return;
     pendingBoss = true;
     warningMs = 2200;
+    AudioManager::instance().setMusicDuck(true);
     spawnTimer->stop();
     showBanner(QStringLiteral("WARNING\nBOSS INBOUND"), QColor(255, 70, 70), 2000);
     if (atmosphere)
@@ -663,6 +1130,7 @@ void Game::beginDeathSequence()
 {
     if (dying)
         return;
+    Diag::breadcrumb(QStringLiteral("beginDeathSequence score %1").arg(m_score));
     dying = true;
     deathMs = 1400;
     spawnTimer->stop();
@@ -674,6 +1142,8 @@ void Game::beginDeathSequence()
     AudioManager::instance().playLose();
     m_player->setVisible(false);
     m_player->resetState();
+    breakCombo();
+    clearClones();
     shake(16);
 }
 
@@ -694,6 +1164,12 @@ void Game::completeLevel()
     pendingBoss = false;
     spawnTimer->stop();
     AudioManager::instance().playLevelUp();
+    const int clearBonus = 10 + m_level * 5;
+    addScore(clearBonus);
+    if (m_player)
+        spawnFloatingText(m_player->sceneBoundingRect().center() + QPointF(0, -40),
+                          QStringLiteral("CLEAR +%1").arg(clearBonus * scoreMultiplier()),
+                          QColor(124, 255, 158));
     showBanner(QStringLiteral("LEVEL %1 CLEAR").arg(m_level), QColor(124, 255, 158), 1600);
     if (atmosphere)
         atmosphere->pulseWipe(QColor(124, 255, 158));
@@ -706,13 +1182,24 @@ void Game::completeLevel()
 
 void Game::beginNextLevel()
 {
+    Diag::breadcrumb(QStringLiteral("beginNextLevel -> %1").arg(m_level + 1));
     ++m_level;
     levelScore = 0;
     levelingUp = false;
     bossActive = false;
+    pendingClear = false;
+    aceSpawned = false;
+    stormDone = false;
+    corridorDone = false;
+    quietDone = false;
     applyLevelSettings();
     if (m_hud->health() < GameConst::MaxHealth)
         m_hud->addHealth();
+    if (m_player && shieldMs < 2500) {
+        shieldMs = 2500;
+        m_player->setShielded(true);
+        updateStatusText();
+    }
 
     QString text = QStringLiteral("LEVEL %1").arg(m_level);
     QColor color = Qt::white;
@@ -739,7 +1226,7 @@ void Game::showBanner(const QString &text, const QColor &color, int ms)
     waveBanner->setOpacity(1.0);
     const QRectF r = waveBanner->boundingRect();
     waveBanner->setTransformOriginPoint(r.center());
-    waveBanner->setPos((GameConst::SceneWidth - r.width()) / 2, 280);
+    waveBanner->setPos((GameConst::SceneWidth - r.width()) / 2, GameConst::SceneHeight * 0.35);
     waveBanner->setVisible(true);
 
     const QRectF plate = r.adjusted(-22, -10, 22, 10);
@@ -755,6 +1242,8 @@ void Game::showBanner(const QString &text, const QColor &color, int ms)
 
 void Game::updateStatusText()
 {
+    if (!m_hud || !m_player)
+        return;
     QStringList parts;
     if (m_player->hasShield())
         parts << QStringLiteral("SHIELD");
@@ -768,12 +1257,144 @@ void Game::updateStatusText()
         parts << QStringLiteral("SLOW-MO");
     if (doubleScoreMs > 0)
         parts << QStringLiteral("x2 SCORE");
+    if (novaMs > 0)
+        parts << QStringLiteral("NOVA");
+    else if (plasmaMs > 0)
+        parts << QStringLiteral("PLASMA");
+    if (m_hud && m_player)
+        m_hud->setMissiles(m_player->missileAmmo());
+    int cloneRemain = 0;
+    for (PlayerClone *clone : clones) {
+        if (clone)
+            cloneRemain = qMax(cloneRemain, clone->remainMs());
+    }
+    if (!clones.isEmpty()) {
+        parts << QStringLiteral("CLONE x%1  %2s")
+                     .arg(clones.size())
+                     .arg((cloneRemain + 999) / 1000);
+    }
+    if (!loadout.isEmpty()) {
+        QStringList built;
+        for (PowerUp::Kind kind : loadout)
+            built << loadoutName(kind);
+        parts << QStringLiteral("BUILD %1").arg(built.join(QStringLiteral("+")));
+    }
     m_hud->setStatus(parts.join(QStringLiteral("  •  ")));
+}
+
+void Game::spawnClones()
+{
+    Diag::breadcrumb(QStringLiteral("spawnClones (have %1)").arg(clones.size()));
+    if (!m_player || !m_world)
+        return;
+
+    // One more escort per pickup, so a wing builds up over a run. At the cap the
+    // pickup still pays: it refreshes the timers on the escorts already flying.
+    if (clones.size() >= GameConst::CloneMax) {
+        for (PlayerClone *clone : clones) {
+            if (clone)
+                clone->refreshAssist();
+        }
+        spawnFloatingText(m_player->sceneBoundingRect().center() + QPointF(0, -58),
+                          QStringLiteral("WING FULL"), QColor(160, 230, 255));
+        return;
+    }
+
+    // Fill the lighter side first so the formation stays balanced.
+    int left = 0;
+    int right = 0;
+    for (PlayerClone *clone : clones) {
+        if (!clone)
+            continue;
+        if (clone->flank() < 0)
+            ++left;
+        else
+            ++right;
+    }
+    const qreal dir = (left <= right) ? -1.0 : 1.0;
+    const int rank = nextCloneRank(dir);
+    if (rank <= 0)
+        return;
+
+    auto *clone = new PlayerClone(dir * rank, m_world);
+    clone->setPos(m_player->pos());
+    clones.push_back(clone);
+    tickClones();
+}
+
+PlayerClone *Game::sacrificeClone() const
+{
+    // Outermost first, so the wing closes inward as it is spent. Skip escorts
+    // still in their spawn-in grace period.
+    PlayerClone *pick = nullptr;
+    qreal bestRank = 0;
+    for (PlayerClone *clone : clones) {
+        if (!clone || !clone->canTakeHit())
+            continue;
+        const qreal rank = qAbs(clone->flank());
+        if (!pick || rank > bestRank) {
+            pick = clone;
+            bestRank = rank;
+        }
+    }
+    return pick;
+}
+
+int Game::nextCloneRank(qreal dir) const
+{
+    // Lowest free rank on this side, so a wing refills the gap a sacrificed
+    // escort left rather than growing ever wider.
+    QSet<int> used;
+    for (PlayerClone *clone : clones) {
+        if (!clone)
+            continue;
+        if ((clone->flank() < 0) == (dir < 0))
+            used.insert(qRound(qAbs(clone->flank())));
+    }
+    for (int rank = 1; rank <= GameConst::CloneMax; ++rank) {
+        if (!used.contains(rank))
+            return rank;
+    }
+    return 0;
+}
+
+void Game::clearClones()
+{
+    for (PlayerClone *clone : clones) {
+        if (!clone)
+            continue;
+        retireItem(clone);   // deferred, for the same reason as destroyClone()
+    }
+    clones.clear();
+}
+
+void Game::tickClones()
+{
+    if (!m_player)
+        return;
+    QList<PlayerClone *> expired;
+    for (PlayerClone *clone : clones) {
+        if (!clone)
+            continue;
+        if (!clone->tick(m_player, loadoutHas(PowerUp::Kind::Clone)))
+            expired.push_back(clone);
+    }
+    for (PlayerClone *clone : expired) {
+        const QPointF pos = clone->sceneBoundingRect().center();
+        spawnFloatingText(pos + QPointF(0, -18), QStringLiteral("CLONE OUT"), QColor(160, 230, 255));
+        clones.removeOne(clone);
+        if (clone->scene())
+            clone->scene()->removeItem(clone);
+        delete clone;
+    }
+    updateStatusText();
 }
 
 void Game::detonateBomb()
 {
+    Diag::breadcrumb(QStringLiteral("detonateBomb"));
     shake(18);
+    hitStop(GameConst::HitStopBigMs);
     spawnShockwave(QPointF(GameConst::SceneWidth / 2, GameConst::SceneHeight / 2));
     if (atmosphere)
         atmosphere->pulseWipe(QColor(255, 255, 255));
@@ -783,19 +1404,321 @@ void Game::detonateBomb()
         if (auto *enemy = dynamic_cast<Enemy *>(item)) {
             if (!enemy->isBoss())
                 ships.push_back(enemy);
-        } else if (dynamic_cast<Meteor *>(item) || dynamic_cast<EnemyBullet *>(item)) {
+        } else if (dynamic_cast<Meteor *>(item) || dynamic_cast<EnemyBullet *>(item)
+                   || dynamic_cast<SupplyCrate *>(item)) {
             junk.push_back(item);
         }
     }
     for (Enemy *enemy : ships) {
+        if (!enemy || !enemy->scene())
+            continue;
         const QPointF pos = enemy->sceneBoundingRect().center();
         onEnemyKilled(enemy, pos);
-        if (enemy->scene())
-            enemy->scene()->removeItem(enemy);
-        delete enemy;
+        retireItem(enemy);
     }
     for (QGraphicsItem *item : junk) {
+        if (!item || !item->scene())
+            continue;
         spawnExplosion(item->sceneBoundingRect().center(), 0.55);
-        delete item;
+        retireItem(item);
     }
 }
+
+void Game::resetRunFlags()
+{
+    loadout.clear();
+    runMedals.clear();
+    midBossActive = false;
+    aceSpawned = false;
+    stormDone = false;
+    corridorDone = false;
+    quietDone = false;
+    pendingClear = false;
+    tookHullDamage = false;
+    dailyMedalGiven = false;
+    stormMs = 0;
+    stormTick = 0;
+    quietMs = 0;
+    grazeCoolMs = 0;
+    hitStopMs = 0;
+    odMs = 0;
+    odCharge = 0;
+    if (m_player)
+        m_player->setOverdrive(false);
+    if (m_hud)
+        m_hud->setOverdrive(0, GameConst::OverdriveMax, false);
+    goldDelayMs = (GameConst::todaysMod() == GameConst::DailyMod::GoldRush) ? 1600 : 0;
+    applyingPowerUp = false;
+}
+
+void Game::onAceFled()
+{
+    midBossActive = false;
+    if (running && !dying) {
+        showBanner(QStringLiteral("ACE ESCAPED"), QColor(255, 140, 90), 1100);
+        if (!paused)
+            spawnTimer->start(spawnIntervalMs);
+    }
+}
+
+bool Game::isJammed(const QPointF &scenePos) const
+{
+    if (!m_world)
+        return false;
+    for (QGraphicsItem *item : m_world->childItems()) {
+        auto *enemy = dynamic_cast<Enemy *>(item);
+        if (!enemy || !enemy->isJammer())
+            continue;
+        const QRectF body = enemy->sceneBoundingRect();
+        if (body.contains(scenePos))
+            continue;
+        const QPointF c = body.center();
+        if (qHypot(c.x() - scenePos.x(), c.y() - scenePos.y()) < enemy->jamRadius())
+            return true;
+    }
+    return false;
+}
+
+void Game::noteGraze(const QPointF &pos)
+{
+    if (!running || dying || grazeCoolMs > 0)
+        return;
+    grazeCoolMs = 140;
+    if (comboMs > 0)
+        comboMs = GameConst::ComboWindowMs;
+    addScore(1);
+    addOverdrive(GameConst::OverdriveGrazeGain);
+    spawnSpark(pos);
+    spawnFloatingText(pos, QStringLiteral("GRAZE"), QColor(190, 255, 230));
+    AudioManager::instance().playGraze();
+}
+
+void Game::openCrate(SupplyCrate *crate)
+{
+    if (!crate || !crate->scene())
+        return;
+    const QPointF pos = crate->sceneBoundingRect().center();
+    retireItem(crate);
+    spawnExplosion(pos, 0.7);
+    spawnPowerUpAt(pos + QPointF(-18, 0));
+    spawnPowerUpAt(pos + QPointF(18, 6));
+    spawnFloatingText(pos + QPointF(0, -16), QStringLiteral("SUPPLY"), QColor(255, 220, 90));
+    AudioManager::instance().playPowerUp();
+}
+
+void Game::spawnCrate()
+{
+    new SupplyCrate(m_world);
+}
+
+void Game::spawnGoldShip()
+{
+    new Enemy(Enemy::Type::Gold, m_world);
+    showBanner(QStringLiteral("GOLD SHIP"), QColor(255, 210, 70), 900);
+}
+
+void Game::spawnAce()
+{
+    if (aceSpawned || midBossActive || bossActive)
+        return;
+    aceSpawned = true;
+    midBossActive = true;
+    spawnTimer->stop();
+    new Enemy(Enemy::Type::Ace, m_world);
+    showBanner(QStringLiteral("ACE PILOT"), QColor(255, 120, 80), 1400);
+}
+
+void Game::spawnElite(Enemy::Type type)
+{
+    new Enemy(type, m_world);
+}
+
+void Game::spawnPowerUpKindAt(PowerUp::Kind kind, const QPointF &pos)
+{
+    auto *item = new PowerUp(kind, m_world);
+    item->setPos(m_world->mapFromScene(pos));
+}
+
+void Game::checkSetPieces()
+{
+    if (levelingUp || dying || bossActive || pendingBoss || pendingClear || warningMs > 0)
+        return;
+    const qreal t = (scoreTarget > 0) ? qreal(levelScore) / qreal(scoreTarget) : 0;
+    const bool aceEarly = GameConst::todaysMod() == GameConst::DailyMod::AceHunt;
+    const qreal stormAt = (GameConst::todaysMod() == GameConst::DailyMod::MeteorDay && m_level == 1)
+                              ? 0.25 : 0.5;
+
+    if (m_level == 1 && !stormDone && t >= stormAt)
+        beginMeteorStorm();
+    if (m_level == 2 && !aceSpawned && t >= (aceEarly ? 0.25 : 0.38))
+        spawnAce();
+    if (m_level == 2 && !quietDone && t >= 0.78)
+        beginQuietElite();
+    if (m_level >= 3 && !corridorDone && t >= 0.38)
+        beginCorridor();
+    if (m_level >= 3 && !stormDone && t >= 0.62)
+        beginMeteorStorm();
+}
+
+void Game::beginMeteorStorm()
+{
+    Diag::breadcrumb(QStringLiteral("beginMeteorStorm"));
+    stormDone = true;
+    stormMs = 2200;
+    stormTick = 0;
+    showBanner(QStringLiteral("METEOR STORM"), QColor(255, 170, 90), 1100);
+}
+
+void Game::beginCorridor()
+{
+    corridorDone = true;
+    showBanner(QStringLiteral("CROSSFIRE"), QColor(255, 90, 90), 1200);
+    const qreal xs[] = { 70, 180, 300, 420 };
+    const qreal ys[] = { 70, 130, 90, 150 };
+    for (int i = 0; i < 4; ++i) {
+        auto *ufo = new Enemy(Enemy::Type::Ufo, m_world);
+        ufo->setSpawnPos(xs[i] * (GameConst::SceneWidth / GameConst::DesignWidth), ys[i]);
+    }
+}
+
+void Game::beginQuietElite()
+{
+    quietDone = true;
+    quietMs = 2800;
+    spawnTimer->stop();
+    const bool jam = QRandomGenerator::global()->bounded(2) == 0;
+    spawnElite(jam ? Enemy::Type::Jammer : Enemy::Type::Cloak);
+    showBanner(jam ? QStringLiteral("JAMMER") : QStringLiteral("GHOST"),
+               QColor(180, 140, 255), 1200);
+}
+
+void Game::tickSetPieces()
+{
+    const bool hold = pendingClear || pendingBoss || bossActive;
+    if (goldDelayMs > 0) {
+        goldDelayMs -= GameConst::TickMs;
+        if (goldDelayMs <= 0 && !hold)
+            spawnGoldShip();
+    }
+    if (stormMs > 0) {
+        stormMs -= GameConst::TickMs;
+        stormTick += GameConst::TickMs;
+        if (stormTick >= 160) {
+            stormTick = 0;
+            if (!hold)
+                spawnMeteor();
+        }
+    }
+    if (quietMs > 0) {
+        quietMs -= GameConst::TickMs;
+        if (quietMs <= 0 && !paused && running && !dying && !hold && !midBossActive)
+            spawnTimer->start(spawnIntervalMs);
+    }
+}
+
+void Game::pinLoadout(PowerUp::Kind kind)
+{
+    if (kind == PowerUp::Kind::Health || kind == PowerUp::Kind::Bomb || kind == PowerUp::Kind::Missile)
+        return;
+    if (loadout.contains(kind))
+        return;
+    if (loadout.size() >= 2)
+        dropLoadout(loadout.takeFirst());
+    loadout.append(kind);
+    updateStatusText();
+}
+
+void Game::dropLoadout(PowerUp::Kind kind)
+{
+    switch (kind) {
+    case PowerUp::Kind::RapidFire:
+        rapidFireMs = 0;
+        if (m_player)
+            m_player->setRapidFire(false);
+        break;
+    case PowerUp::Kind::Shield:
+        shieldMs = 0;
+        if (m_player)
+            m_player->setShielded(false);
+        break;
+    case PowerUp::Kind::SpreadShot:
+        spreadShotMs = 0;
+        if (m_player)
+            m_player->setSpreadShot(false);
+        break;
+    case PowerUp::Kind::SpeedBoost:
+        speedBoostMs = 0;
+        if (m_player)
+            m_player->setSpeedBoost(false);
+        break;
+    case PowerUp::Kind::SlowMo:
+        slowMoMs = 0;
+        break;
+    case PowerUp::Kind::DoubleScore:
+        doubleScoreMs = 0;
+        break;
+    case PowerUp::Kind::Clone:
+        // Deliberately does NOT clear the wing. Escorts are lives now (see
+        // damagePlayer), so having a stockpile deleted by picking up an
+        // unrelated powerup would be a nasty surprise. Losing the loadout slot
+        // just unpins them: tick() stops refreshing their timer and they run
+        // down and expire on their own.
+        break;
+    case PowerUp::Kind::Plasma:
+        plasmaMs = 0;
+        if (m_player)
+            m_player->setPlasma(false);
+        break;
+    case PowerUp::Kind::Nova:
+        novaMs = 0;
+        if (m_player)
+            m_player->setNova(false);
+        break;
+    default:
+        break;
+    }
+    updateStatusText();
+}
+
+bool Game::loadoutHas(PowerUp::Kind kind) const
+{
+    return loadout.contains(kind);
+}
+
+QString Game::loadoutName(PowerUp::Kind kind) const
+{
+    switch (kind) {
+    case PowerUp::Kind::RapidFire: return QStringLiteral("RAPID");
+    case PowerUp::Kind::Shield: return QStringLiteral("SHIELD");
+    case PowerUp::Kind::SpreadShot: return QStringLiteral("SPREAD");
+    case PowerUp::Kind::SpeedBoost: return QStringLiteral("BOOST");
+    case PowerUp::Kind::SlowMo: return QStringLiteral("SLOW");
+    case PowerUp::Kind::DoubleScore: return QStringLiteral("x2");
+    case PowerUp::Kind::Clone: return QStringLiteral("CLONE");
+    case PowerUp::Kind::Plasma: return QStringLiteral("PLASMA");
+    case PowerUp::Kind::Nova: return QStringLiteral("NOVA");
+    case PowerUp::Kind::Missile: return QStringLiteral("MISSILE");
+    default: return QString();
+    }
+}
+
+void Game::tryUnlockMedal(const QString &id, const QString &label)
+{
+    const bool already = GameConst::medalUnlocked(id);
+    GameConst::persistMedal(id);
+    if (!runMedals.contains(label))
+        runMedals << label;
+    if (!already && m_player) {
+        spawnFloatingText(m_player->sceneBoundingRect().center() + QPointF(0, -48),
+                          label, QColor(255, 220, 90));
+        AudioManager::instance().playLevelUp();
+    }
+}
+
+QString Game::runMedalsText() const
+{
+    if (runMedals.isEmpty())
+        return GameConst::medalsSummary();
+    return runMedals.join(QStringLiteral("   "));
+}
+

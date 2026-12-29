@@ -3,6 +3,9 @@
 
 #include <QMainWindow>
 #include <QGraphicsView>
+#include <QEvent>
+#include <QElapsedTimer>
+#include <QPointF>
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
@@ -20,14 +23,30 @@ public:
     explicit GameView(QGraphicsScene *scene, QWidget *parent = nullptr);
 
 protected:
+    bool viewportEvent(QEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
+    void keyReleaseEvent(QKeyEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
+    void mouseDoubleClickEvent(QMouseEvent *event) override;
 
 signals:
     void dragAt(const QPointF &scenePos);
     void dragEnded();
+    void doubleTapped();
+
+private:
+    void noteTouch(QEvent::Type type, const QPointF &viewPos);
+
+    QElapsedTimer tapClock;
+    QPointF tapPos;
+    QPointF touchPressPos;
+    QPointF lastTouchPos;
+    bool haveTap = false;
+    bool touchMoved = false;
+    bool skipReleaseTap = false;
 };
 
 class MainWindow : public QMainWindow
@@ -49,7 +68,6 @@ protected:
 private slots:
     void onGameOver(int score);
     void onPausedChanged(bool paused);
-    void applyShake();
     void playAgain();
     void goToMenu();
 

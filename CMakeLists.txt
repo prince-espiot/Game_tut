@@ -14,6 +14,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(QT NAMES Qt6 Qt5 COMPONENTS Widgets Multimedia REQUIRED)
 find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Widgets Multimedia REQUIRED)
 find_package(Qt6 REQUIRED COMPONENTS Sql)
+find_package(Qt${QT_VERSION_MAJOR} QUIET COMPONENTS OpenGLWidgets)
 
 set(PROJECT_SOURCES
         main.cpp
@@ -21,6 +22,8 @@ set(PROJECT_SOURCES
         mainwindow.h
         mainwindow.ui
         constants.h
+        diagnostics.h
+        diagnostics.cpp
         audiomanager.h
         audiomanager.cpp
         highscorestore.h
@@ -31,6 +34,8 @@ set(PROJECT_SOURCES
         player.cpp
         playerbullet.h
         playerbullet.cpp
+        missile.h
+        missile.cpp
         enemybullet.h
         enemybullet.cpp
         enemy.h
@@ -39,6 +44,10 @@ set(PROJECT_SOURCES
         powerup.cpp
         explosion.h
         explosion.cpp
+        fx.h
+        fx.cpp
+        meteor.h
+        meteor.cpp
         scrollingbackground.h
         scrollingbackground.cpp
         hud.h
@@ -78,14 +87,41 @@ target_link_libraries(Game_tut PRIVATE
     Qt${QT_VERSION_MAJOR}::Multimedia
     Qt6::Sql
 )
+if(TARGET Qt${QT_VERSION_MAJOR}::OpenGLWidgets)
+    target_link_libraries(Game_tut PRIVATE Qt${QT_VERSION_MAJOR}::OpenGLWidgets)
+    target_compile_definitions(Game_tut PRIVATE STAR_BATTLE_GL_VIEW)
+endif()
 
 set_target_properties(Game_tut PROPERTIES
-    MACOSX_BUNDLE_GUI_IDENTIFIER my.example.com
+    MACOSX_BUNDLE_GUI_IDENTIFIER com.starbattle.game
+    MACOSX_BUNDLE_BUNDLE_NAME "Star Battle"
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}
     MACOSX_BUNDLE TRUE
     WIN32_EXECUTABLE TRUE
 )
+
+if(IOS)
+    set(asset_catalog_path "${CMAKE_CURRENT_SOURCE_DIR}/ios/Assets.xcassets")
+    target_sources(Game_tut PRIVATE "${asset_catalog_path}")
+    set_source_files_properties("${asset_catalog_path}"
+        PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    set_target_properties(Game_tut PROPERTIES
+        XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "com.starbattle.game"
+        XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1"
+        XCODE_ATTRIBUTE_CODE_SIGN_STYLE Automatic
+        XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY "Apple Development"
+        XCODE_ATTRIBUTE_DEVELOPMENT_TEAM "QU2995P2YP"
+        XCODE_ATTRIBUTE_INFOPLIST_KEY_CFBundleDisplayName "Star Battle"
+        XCODE_ATTRIBUTE_INFOPLIST_KEY_UIRequiresFullScreen YES
+        XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon
+    )
+    # Qt's FFmpeg multimedia plugin is not shipped with iOS FFmpeg libs.
+    # Use Apple's AVFoundation backend for music and SFX.
+    qt_import_plugins(Game_tut
+        INCLUDE_BY_TYPE multimedia Qt::QDarwinMediaPlugin
+    )
+endif()
 
 if(QT_VERSION_MAJOR EQUAL 6)
     qt_finalize_executable(Game_tut)

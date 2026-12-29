@@ -12,6 +12,8 @@ class EnemyBullet : public QObject, public QGraphicsPixmapItem
 public:
     explicit EnemyBullet(qreal vx = 0, qreal vy = 8, QGraphicsItem *parent = nullptr);
 
+    void paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget) override;
+
 public slots:
     void move();
 
@@ -19,6 +21,7 @@ private:
     QTimer *timer = nullptr;
     qreal vx;
     qreal vy;
+    bool grazed = false;
 };
 
 #endif

@@ -3,21 +3,27 @@
 
 #include <QObject>
 #include <QGraphicsPixmapItem>
+#include <QVector>
+#include <QPixmap>
+
+#include "fx.h"
 
 class QTimer;
 
-class Explosion : public QObject, public QGraphicsPixmapItem
+class Explosion : public QObject, public QGraphicsPixmapItem, public FxItem
 {
     Q_OBJECT
 public:
     explicit Explosion(qreal scale = 1.0, QGraphicsItem *parent = nullptr);
 
-private slots:
-    void animate();
+    void paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget) override;
+    void advanceFx(int dtMs) override;
 
 private:
-    QTimer *timer = nullptr;
-    int ticks = 0;
+    QVector<QPixmap> frames;
+    int accMs = 0;
+    int frame = 0;
+    qreal baseScale = 1.0;
 };
 
 #endif

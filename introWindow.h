@@ -9,6 +9,7 @@ class QTableWidget;
 class QSlider;
 class QCheckBox;
 class QLabel;
+class QTimer;
 
 class IntroWindow : public QMainWindow
 {
@@ -39,7 +40,14 @@ private:
     QTableWidget *scoresTable = nullptr;
     QSlider *volumeSlider = nullptr;
     QCheckBox *muteBox = nullptr;
+    QCheckBox *autoFireBox = nullptr;
+    QCheckBox *padsBox = nullptr;
     QLabel *volumeValue = nullptr;
+    QLabel *titleLabel = nullptr;
+    QLabel *dailyLabel = nullptr;
+    QLabel *medalsLabel = nullptr;
+    QTimer *titlePulse = nullptr;
+    qreal titlePhase = 0;
 };
 
 #endif

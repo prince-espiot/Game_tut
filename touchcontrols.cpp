@@ -1,63 +1,208 @@
 #include "touchcontrols.h"
 
-#include <QPushButton>
 #include <QWidget>
+#include <QPushButton>
+#include <QLabel>
+#include <QPainter>
+#include <QMouseEvent>
+#include <QTouchEvent>
+#include <QTimer>
+#include <QtMath>
+#include <QSettings>
+
+class JoystickPad : public QWidget
+{
+    Q_OBJECT
+public:
+    explicit JoystickPad(QWidget *parent = nullptr)
+        : QWidget(parent)
+    {
+        setAttribute(Qt::WA_AcceptTouchEvents, true);
+        setAttribute(Qt::WA_TranslucentBackground, true);
+        setFocusPolicy(Qt::NoFocus);
+    }
+
+signals:
+    void analogMoved(qreal nx, qreal ny);
+
+protected:
+    bool event(QEvent *event) override
+    {
+        if (event->type() == QEvent::TouchBegin
+            || event->type() == QEvent::TouchUpdate
+            || event->type() == QEvent::TouchEnd
+            || event->type() == QEvent::TouchCancel) {
+            const auto *touch = static_cast<const QTouchEvent *>(event);
+            if (touch->points().isEmpty() || event->type() == QEvent::TouchEnd
+                || event->type() == QEvent::TouchCancel) {
+                reset();
+                return true;
+            }
+            applyPos(touch->points().first().position());
+            return true;
+        }
+        return QWidget::event(event);
+    }
+
+    void mousePressEvent(QMouseEvent *event) override { applyPos(event->position()); }
+    void mouseMoveEvent(QMouseEvent *event) override { applyPos(event->position()); }
+    void mouseReleaseEvent(QMouseEvent *) override { reset(); }
+
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const QRectF base = rect().adjusted(6, 6, -6, -6);
+        painter.setPen(QPen(QColor(126, 203, 255, 140), 2));
+        painter.setBrush(QColor(8, 18, 42, 100));
+        painter.drawEllipse(base);
+        painter.setBrush(QColor(126, 203, 255, pressed ? 200 : 130));
+        painter.setPen(QPen(Qt::white, 2));
+        const qreal r = base.width() * 0.16;
+        painter.drawEllipse(knob, r, r);
+    }
+
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QWidget::resizeEvent(event);
+        knob = QPointF(width() / 2.0, height() / 2.0);
+    }
+
+private:
+    void applyPos(const QPointF &pos)
+    {
+        const QPointF c(width() / 2.0, height() / 2.0);
+        QPointF delta = pos - c;
+        const qreal maxR = qMin(width(), height()) * 0.32;
+        const qreal len = qHypot(delta.x(), delta.y());
+        if (len > maxR && len > 0.001)
+            delta *= maxR / len;
+        knob = c + delta;
+        pressed = true;
+        emit analogMoved(delta.x() / maxR, delta.y() / maxR);
+        update();
+    }
+
+    void reset()
+    {
+        pressed = false;
+        knob = QPointF(width() / 2.0, height() / 2.0);
+        emit analogMoved(0, 0);
+        update();
+    }
+
+    QPointF knob;
+    bool pressed = false;
+};
 
 TouchControls::TouchControls(QWidget *host)
     : QObject(host), host(host)
 {
-    auto makeHoldButton = [host](const QString &text, const QString &name) {
-        auto *btn = new QPushButton(text, host);
-        btn->setObjectName(name);
+    stick = new JoystickPad(host);
+    fireBtn = new QPushButton(QStringLiteral("FIRE"), host);
+    missileBtn = new QPushButton(QStringLiteral("MSL"), host);
+    pauseBtn = new QPushButton(QStringLiteral("II"), host);
+    hint = new QLabel(QStringLiteral("Drag to fly"), host);
+
+    fireBtn->setObjectName(QStringLiteral("touchFire"));
+    missileBtn->setObjectName(QStringLiteral("touchMissile"));
+    pauseBtn->setObjectName(QStringLiteral("touchPause"));
+    for (auto *btn : {fireBtn, missileBtn, pauseBtn}) {
         btn->setFocusPolicy(Qt::NoFocus);
         btn->setAutoRepeat(false);
-        btn->raise();
-        return btn;
-    };
+    }
+    hint->setAlignment(Qt::AlignCenter);
+    hint->setStyleSheet(QStringLiteral(
+        "QLabel { color: #ffffff; background: rgba(6, 12, 28, 200);"
+        "  border: 2px solid #7ecbff; border-radius: 12px; padding: 10px 14px;"
+        "  font-size: 15px; font-weight: 700; }"));
+    hint->hide();
 
-    leftBtn = makeHoldButton(QStringLiteral("◀"), QStringLiteral("touchMove"));
-    rightBtn = makeHoldButton(QStringLiteral("▶"), QStringLiteral("touchMove"));
-    fireBtn = makeHoldButton(QStringLiteral("FIRE"), QStringLiteral("touchFire"));
-    pauseBtn = makeHoldButton(QStringLiteral("II"), QStringLiteral("touchPause"));
+    showPads = QSettings().value(QStringLiteral("touch/showPads"), true).toBool();
 
-    connect(leftBtn, &QPushButton::pressed, this, [this]() { emit moveLeftChanged(true); });
-    connect(leftBtn, &QPushButton::released, this, [this]() { emit moveLeftChanged(false); });
-    connect(rightBtn, &QPushButton::pressed, this, [this]() { emit moveRightChanged(true); });
-    connect(rightBtn, &QPushButton::released, this, [this]() { emit moveRightChanged(false); });
+    connect(stick, &JoystickPad::analogMoved, this, &TouchControls::analogMoved);
     connect(fireBtn, &QPushButton::pressed, this, [this]() { emit fireChanged(true); });
     connect(fireBtn, &QPushButton::released, this, [this]() { emit fireChanged(false); });
+    connect(missileBtn, &QPushButton::pressed, this, [this]() { emit missileChanged(true); });
+    connect(missileBtn, &QPushButton::released, this, [this]() { emit missileChanged(false); });
     connect(pauseBtn, &QPushButton::clicked, this, &TouchControls::pauseClicked);
 
-    setMovementVisible(false);
+    applyVisibility();
 }
 
-void TouchControls::setMovementVisible(bool visible)
+void TouchControls::setActive(bool on)
 {
-    movementVisible = visible;
-    leftBtn->setVisible(visible);
-    rightBtn->setVisible(visible);
-    fireBtn->setVisible(visible);
+    active = on;
+    applyVisibility();
+}
+
+void TouchControls::setPadsVisible(bool on)
+{
+    showPads = on;
+    QSettings().setValue(QStringLiteral("touch/showPads"), on);
+    applyVisibility();
+}
+
+void TouchControls::applyVisibility()
+{
+    pauseBtn->setVisible(active);
+    missileBtn->setVisible(active);
+    stick->setVisible(active && showPads);
+    fireBtn->setVisible(active && showPads);
+    if (!active)
+        hint->hide();
+    if (active) {
+        pauseBtn->raise();
+        missileBtn->raise();
+        stick->raise();
+        fireBtn->raise();
+    }
 }
 
 void TouchControls::reposition(const QSize &size)
 {
     const int w = size.width();
     const int h = size.height();
-    const int pad = qMax(16, w / 40);
+    const int side = qMax(14, w / 36);
 #ifdef Q_OS_IOS
-    const int topPad = pad + 28;
+    const int top = qMax(48, h / 18);
+    const int bottom = qMax(24, h / 30);
 #else
-    const int topPad = pad;
+    const int top = qMax(12, h / 30);
+    const int bottom = qMax(12, h / 40);
 #endif
-    const int btn = qBound(64, w / 7, 92);
-    const int pause = qBound(44, w / 12, 56);
+    const int pad = qBound(88, w / 5, 120);
+    const int pause = qBound(40, w / 13, 50);
+    const int gap = 10;
 
-    pauseBtn->setGeometry(w - pause - pad, topPad, pause, pause);
-    leftBtn->setGeometry(pad, h - btn - pad, btn, btn);
-    rightBtn->setGeometry(pad + btn + 12, h - btn - pad, btn, btn);
-    fireBtn->setGeometry(w - btn - pad, h - btn - pad, btn, btn);
+    stick->setGeometry(side, h - bottom - pad, pad, pad);
+    fireBtn->setGeometry(w - side - pad, h - bottom - pad, pad, pad);
+    const int msl = qBound(64, w / 7, 88);
+    if (showPads) {
+        pauseBtn->setGeometry(side + (pad - pause) / 2, h - bottom - pad - gap - pause, pause, pause);
+        missileBtn->setGeometry(w - side - pad + (pad - msl) / 2,
+                                h - bottom - pad - gap - msl, msl, msl);
+    } else {
+        pauseBtn->setGeometry(side, h - bottom - pause, pause, pause);
+        missileBtn->setGeometry(w - side - msl, h - bottom - msl, msl, msl);
+    }
+    hint->setGeometry(side + 8, top, w - side * 2 - 16, 48);
+
     pauseBtn->raise();
-    leftBtn->raise();
-    rightBtn->raise();
+    missileBtn->raise();
+    stick->raise();
     fireBtn->raise();
 }
+
+void TouchControls::showHint()
+{
+    if (!active)
+        return;
+    hint->setText(showPads ? QStringLiteral("Drag to fly  •  double-tap for a missile")
+                           : QStringLiteral("Drag to fly  •  double-tap for a missile"));
+    hint->show();
+    hint->raise();
+    QTimer::singleShot(3800, hint, &QLabel::hide);
+}
+
+#include "touchcontrols.moc"

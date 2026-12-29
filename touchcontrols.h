@@ -6,28 +6,39 @@
 
 class QWidget;
 class QPushButton;
+class QLabel;
+class JoystickPad;
 
 class TouchControls : public QObject
 {
     Q_OBJECT
 public:
     explicit TouchControls(QWidget *host);
-    void setMovementVisible(bool visible);
+
+    void setActive(bool on);
+    bool isActive() const { return active; }
+    void setPadsVisible(bool on);
+    bool padsVisible() const { return showPads; }
     void reposition(const QSize &size);
+    void showHint();
 
 signals:
-    void moveLeftChanged(bool pressed);
-    void moveRightChanged(bool pressed);
+    void analogMoved(qreal nx, qreal ny);
     void fireChanged(bool pressed);
+    void missileChanged(bool pressed);
     void pauseClicked();
 
 private:
+    void applyVisibility();
+
     QWidget *host = nullptr;
-    QPushButton *leftBtn = nullptr;
-    QPushButton *rightBtn = nullptr;
+    JoystickPad *stick = nullptr;
     QPushButton *fireBtn = nullptr;
+    QPushButton *missileBtn = nullptr;
     QPushButton *pauseBtn = nullptr;
-    bool movementVisible = false;
+    QLabel *hint = nullptr;
+    bool active = false;
+    bool showPads = true;
 };
 
 #endif

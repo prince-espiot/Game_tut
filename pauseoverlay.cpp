@@ -5,6 +5,7 @@
 #include <QPushButton>
 #include <QCheckBox>
 #include <QVBoxLayout>
+#include <QSettings>
 
 PauseOverlay::PauseOverlay(QWidget *parent)
     : QWidget(parent)
@@ -17,6 +18,8 @@ PauseOverlay::PauseOverlay(QWidget *parent)
     auto *menuBtn = new QPushButton(QStringLiteral("Main Menu"));
     muteBox = new QCheckBox(QStringLiteral("Mute audio"));
     muteBox->setChecked(AudioManager::instance().isMuted());
+    padsBox = new QCheckBox(QStringLiteral("On-screen controls"));
+    padsBox->setChecked(QSettings().value(QStringLiteral("touch/showPads"), true).toBool());
 
     auto *layout = new QVBoxLayout(this);
     layout->setAlignment(Qt::AlignCenter);
@@ -26,12 +29,21 @@ PauseOverlay::PauseOverlay(QWidget *parent)
     layout->addWidget(resumeBtn);
     layout->addWidget(menuBtn);
     layout->addWidget(muteBox, 0, Qt::AlignCenter);
+    layout->addWidget(padsBox, 0, Qt::AlignCenter);
     layout->addStretch();
     layout->setSpacing(12);
 
     connect(resumeBtn, &QPushButton::clicked, this, &PauseOverlay::resumeClicked);
     connect(menuBtn, &QPushButton::clicked, this, &PauseOverlay::menuClicked);
     connect(muteBox, &QCheckBox::toggled, this, &PauseOverlay::muteToggled);
+    connect(padsBox, &QCheckBox::toggled, this, &PauseOverlay::padsToggled);
+}
+
+void PauseOverlay::refreshControlState()
+{
+    padsBox->blockSignals(true);
+    padsBox->setChecked(QSettings().value(QStringLiteral("touch/showPads"), true).toBool());
+    padsBox->blockSignals(false);
 }
 
 void PauseOverlay::refreshMuteState()

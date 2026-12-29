@@ -1,25 +1,66 @@
 <RCC>
     <qresource prefix="/sounds">
-        <file>Shatta Wale-Kakai.mp3</file>
-        <file>gun-gunshot-01.wav</file>
-        <file>makai-symphony-dragon-slayer.mp3</file>
-        <file>DZ.mp3</file>
+        <file alias="music.mp3">Resources/studio/music/space_loop.mp3</file>
+        <file alias="kakai.mp3">Resources/studio/music/Shatta Wale - Kakai.mp3</file>
+        <file alias="laser.wav">Resources/studio/sfx/laser.wav</file>
+        <file alias="laser_plasma.wav">Resources/studio/sfx/laser_plasma.wav</file>
+        <file alias="laser_nova.wav">Resources/studio/sfx/laser_nova.wav</file>
+        <file alias="explosion.wav">Resources/studio/sfx/explosion.wav</file>
+        <file alias="explosion_big.wav">Resources/studio/sfx/explosion_big.wav</file>
+        <file alias="hit.wav">Resources/studio/sfx/hit.wav</file>
+        <file alias="powerup.wav">Resources/studio/sfx/powerup.wav</file>
+        <file alias="shield.wav">Resources/studio/sfx/shield.wav</file>
+        <file alias="levelup.wav">Resources/studio/sfx/levelup.wav</file>
+        <file alias="lose.wav">Resources/studio/sfx/lose.wav</file>
+    </qresource>
+    <qresource prefix="/fonts">
+        <file alias="kenvector_future.ttf">Resources/studio/fonts/kenvector_future.ttf</file>
+    </qresource>
+    <qresource prefix="/studio">
+        <file alias="player.png">Resources/studio/player.png</file>
+        <file alias="enemy_normal.png">Resources/studio/enemy_normal.png</file>
+        <file alias="enemy_fast.png">Resources/studio/enemy_fast.png</file>
+        <file alias="enemy_tank.png">Resources/studio/enemy_tank.png</file>
+        <file alias="enemy_boss.png">Resources/studio/enemy_boss.png</file>
+        <file alias="enemy_ufo.png">Resources/studio/enemy_ufo.png</file>
+        <file alias="laser_player.png">Resources/studio/laser_player.png</file>
+        <file alias="laser_player_wide.png">Resources/studio/laser_player_wide.png</file>
+        <file alias="laser_enemy.png">Resources/studio/laser_enemy.png</file>
+        <file alias="power_health.png">Resources/studio/power_health.png</file>
+        <file alias="power_rapid.png">Resources/studio/power_rapid.png</file>
+        <file alias="power_shield.png">Resources/studio/power_shield.png</file>
+        <file alias="power_spread.png">Resources/studio/power_spread.png</file>
+        <file alias="power_score.png">Resources/studio/power_score.png</file>
+        <file alias="power_bomb.png">Resources/studio/power_bomb.png</file>
+        <file alias="power_slow.png">Resources/studio/power_slow.png</file>
+        <file alias="meteor.png">Resources/studio/meteor.png</file>
+        <file alias="meteor_tiny.png">Resources/studio/meteor_tiny.png</file>
+        <file alias="bg_tile.png">Resources/studio/bg_tile.png</file>
+        <file alias="bg_stars.png">Resources/studio/bg_stars.png</file>
+        <file alias="bg_menu.png">Resources/studio/bg_menu.png</file>
+        <file alias="bg_level2.png">Resources/studio/bg_level2.png</file>
+        <file alias="bg_level3.png">Resources/studio/bg_level3.png</file>
+        <file alias="life.png">Resources/studio/ui/life.png</file>
+        <file alias="missile_ui.png">Resources/studio/ui/missile.png</file>
+        <file alias="missile.png">Resources/studio/missile.png</file>
+        <file alias="button.png">Resources/studio/ui/button.png</file>
+        <file alias="shield.png">Resources/studio/effects/shield.png</file>
+        <file alias="speed.png">Resources/studio/effects/speed.png</file>
+        <file alias="star1.png">Resources/studio/effects/star1.png</file>
+        <file alias="star2.png">Resources/studio/effects/star2.png</file>
+        <file alias="star3.png">Resources/studio/effects/star3.png</file>
+        <file alias="fire00.png">Resources/studio/effects/fire00.png</file>
+        <file alias="fire08.png">Resources/studio/effects/fire08.png</file>
+        <file alias="fire09.png">Resources/studio/effects/fire09.png</file>
+        <file alias="fire14.png">Resources/studio/effects/fire14.png</file>
+        <file alias="fire15.png">Resources/studio/effects/fire15.png</file>
+        <file alias="fire16.png">Resources/studio/effects/fire16.png</file>
+        <file alias="fire17.png">Resources/studio/effects/fire17.png</file>
+        <file alias="fire18.png">Resources/studio/effects/fire18.png</file>
+        <file alias="fire19.png">Resources/studio/effects/fire19.png</file>
     </qresource>
     <qresource prefix="/images">
-        <file>Resources/joe-mcdaniel-KhhOAsE5M6Y-unsplash.jpg</file>
-        <file>Resources/pngfind.com-fighter-jet-png-220137.png</file>
-        <file>Resources/pngfind.com-ghana-flag-png-6624175.png</file>
-        <file>Resources/pngfind.com-gun-fire-png-34703.png</file>
-        <file>Resources/pngfind.com-missle-png-3099111.png</file>
-        <file>Resources/pngfind.com-nigeria-flag-png-5720916.png</file>
-        <file>Resources/580b585b2edbce24c47b2657.png</file>
-        <file>Resources/resizefirebullet.png</file>
-        <file>Resources/enemynigeria.png</file>
-        <file>Resources/jetenemy.png</file>
-        <file>Resources/playerresize.png</file>
         <file>Resources/backgroundresized.png</file>
-        <file>Resources/hearts.png</file>
         <file>Resources/red_hearts.png</file>
-        <file>Resources/black_hearts.png</file>
     </qresource>
 </RCC>

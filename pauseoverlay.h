@@ -12,14 +12,17 @@ class PauseOverlay : public QWidget
 public:
     explicit PauseOverlay(QWidget *parent = nullptr);
     void refreshMuteState();
+    void refreshControlState();
 
 signals:
     void resumeClicked();
     void menuClicked();
     void muteToggled(bool muted);
+    void padsToggled(bool visible);
 
 private:
     QCheckBox *muteBox = nullptr;
+    QCheckBox *padsBox = nullptr;
 };
 
 #endif

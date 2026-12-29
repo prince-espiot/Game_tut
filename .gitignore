@@ -118,6 +118,14 @@ Thumbs.db
 # --------
 *.dll
 *.exe
+build/
 build-Qt*
 .vscode
 build-Game-tut
+
+# In-source CMake leftovers (break Qt Creator iOS/out-of-source builds)
+/CMakeCache.txt
+/CMakeFiles/
+/cmake_install.cmake
+CMakeLists.txt.user*
+.qtcreator/
