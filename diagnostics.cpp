@@ -322,14 +322,14 @@ void install()
              .arg(m.compressed / (1024.0 * 1024.0), 0, 'f', 1)
              .arg(avail < 0 ? QStringLiteral("n/a")
                             : QStringLiteral("%1 MB").arg(avail / (1024.0 * 1024.0), 0, 'f', 1)));
-    note(QStringLiteral("build type: %1")
-             .arg(QStringLiteral(
+    // The #ifdef sits outside the macro call: MSVC rejects preprocessor directives inside macro arguments.
 #ifdef QT_NO_DEBUG
-                 "release"
+    const QString buildType = QStringLiteral("release");
 #else
-                 "DEBUG (statically linked Qt debug libs are large and inflate 'mapped')"
+    const QString buildType =
+        QStringLiteral("DEBUG (statically linked Qt debug libs are large and inflate 'mapped')");
 #endif
-                 )));
+    note(QStringLiteral("build type: %1").arg(buildType));
 }
 
 void breadcrumb(const QString &what)
