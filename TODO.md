@@ -15,7 +15,7 @@ Priority: **P0** blocks shipping, **P1** expected by players or App Review, **P2
 - [ ] Privacy: the app collects nothing today; keep it that way or add a privacy manifest (`PrivacyInfo.xcprivacy`) listing any API use
 
 ## P1: expected on modern iOS
-- [ ] **Safe areas**: lay the HUD and touch controls out inside `safeAreaInsets` (notch, Dynamic Island, home indicator)
+- [x] **Safe areas**: HUD and touch controls respect the system safe-area insets (notch, Dynamic Island, home indicator)
 - [ ] **Frame-rate independence**: the game steps once per 16 ms timer tick (`GameConst::TickMs`), so speed depends on timer accuracy. Use a fixed-timestep accumulator driven by elapsed time, and render at 60/120 Hz (ProMotion)
 - [ ] **Haptics** on hit, pickup, boss (needs a small Objective-C++ shim: `UIImpactFeedbackGenerator`)
 - [ ] Pause audio on background and resume on return; handle audio-session interruptions

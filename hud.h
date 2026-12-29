@@ -31,6 +31,8 @@ public:
     void setBest(int score);
     void reset();
     void relayout();
+    // Distance (scene units) the HUD is pushed down to clear a notch / Dynamic Island.
+    void setSafeTop(qreal sceneUnits);
 
 private slots:
     void tickVisuals();
@@ -64,6 +66,7 @@ private:
     int comboCount = 0;
     int bestScore = 0;
     qreal viewW = 0;
+    qreal safeTop = 0;
     qreal barFill = 0;
     int odCharge = 0;
     int odMax = 100;

@@ -15,6 +15,7 @@
 #include <QCloseEvent>
 #include <QResizeEvent>
 #include <QApplication>
+#include <QWindow>
 #include <QGuiApplication>
 #include <QPainter>
 #include <QSizePolicy>
@@ -147,6 +148,7 @@ void GameView::resizeEvent(QResizeEvent *event)
         Game::instance()->adaptToViewport(viewport()->size());
     if (!sceneRect().isEmpty())
         fitInView(sceneRect(), Qt::KeepAspectRatio);
+    emit viewFitted();
 }
 
 bool GameView::viewportEvent(QEvent *event)
@@ -261,6 +263,7 @@ MainWindow::MainWindow(const QString &playerName, QWidget *parent)
 
     setupOverlays();
 
+    connect(view, &GameView::viewFitted, this, [this]() { applySafeArea(); });
     connect(game, &Game::gameOver, this, &MainWindow::onGameOver);
     connect(game, &Game::pausedChanged, this, &MainWindow::onPausedChanged);
     // Pause automatically when the app loses the foreground (phone call, app switch,
@@ -349,13 +352,34 @@ bool MainWindow::usingTouchControls() const
     return usesTouchUi();
 }
 
+void MainWindow::applySafeArea()
+{
+    QMargins insets; // device pixels relative to this window: notch, Dynamic Island, home indicator
+#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+    if (QWindow *handle = windowHandle()) {
+        if (!safeAreaHooked) {
+            safeAreaHooked = true;
+            connect(handle, &QWindow::safeAreaMarginsChanged, this, [this]() { applySafeArea(); });
+        }
+        insets = handle->safeAreaMargins();
+    }
+#endif
+    // The HUD lives in scene units; convert using the view's current fit scale.
+    // Skip the placeholder-sized layout passes that happen before the window is real.
+    if (view->width() < 200 || view->height() < 200)
+        return;
+    const qreal scale = view->transform().m11();
+    game->setSafeAreaTop(scale > 0 ? insets.top() / scale : 0);
+    if (touch)
+        touch->reposition(view->size(), insets);
+}
+
 void MainWindow::layoutOverlays()
 {
     const QSize size = view->size();
     pauseOverlay->setGeometry(view->rect());
     gameOverOverlay->setGeometry(view->rect());
-    if (touch)
-        touch->reposition(size);
+    applySafeArea();
     pauseOverlay->raise();
     gameOverOverlay->raise();
 }

@@ -121,6 +121,13 @@ void Game::adaptToViewport(const QSize &viewport)
     }
 }
 
+void Game::setSafeAreaTop(qreal sceneUnits)
+{
+    safeAreaTop = qMax<qreal>(0, sceneUnits);
+    if (m_hud)
+        m_hud->setSafeTop(safeAreaTop);
+}
+
 void Game::createWorld()
 {
     m_world = new WorldRoot();
@@ -133,6 +140,7 @@ void Game::createWorld()
 
     m_hud = new Hud();
     m_scene->addItem(m_hud);
+    m_hud->setSafeTop(safeAreaTop);
 
     hitFlash = new QGraphicsRectItem(0, 0, GameConst::SceneWidth, GameConst::SceneHeight);
     hitFlash->setBrush(QColor(255, 40, 40, 70));

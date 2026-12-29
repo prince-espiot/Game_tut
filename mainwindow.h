@@ -36,6 +36,7 @@ signals:
     void dragAt(const QPointF &scenePos);
     void dragEnded();
     void doubleTapped();
+    void viewFitted();
 
 private:
     void noteTouch(QEvent::Type type, const QPointF &viewPos);
@@ -74,6 +75,7 @@ private slots:
 private:
     void setupOverlays();
     void layoutOverlays();
+    void applySafeArea();
     bool usingTouchControls() const;
 
     Ui::MainWindow *ui;
@@ -82,6 +84,7 @@ private:
     PauseOverlay *pauseOverlay = nullptr;
     GameOverOverlay *gameOverOverlay = nullptr;
     TouchControls *touch = nullptr;
+    bool safeAreaHooked = false;
     QString playerName;
 };
 

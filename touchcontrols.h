@@ -19,7 +19,7 @@ public:
     bool isActive() const { return active; }
     void setPadsVisible(bool on);
     bool padsVisible() const { return showPads; }
-    void reposition(const QSize &size);
+    void reposition(const QSize &size, const QMargins &safe = QMargins());
     void showHint();
 
 signals:

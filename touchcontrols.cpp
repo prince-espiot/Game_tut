@@ -159,18 +159,23 @@ void TouchControls::applyVisibility()
     }
 }
 
-void TouchControls::reposition(const QSize &size)
+void TouchControls::reposition(const QSize &size, const QMargins &safe)
 {
     const int w = size.width();
     const int h = size.height();
-    const int side = qMax(14, w / 36);
+    constexpr int kSafePad = 8; // breathing room beyond the system inset
+    int side = qMax(14, w / 36);
 #ifdef Q_OS_IOS
-    const int top = qMax(48, h / 18);
-    const int bottom = qMax(24, h / 30);
+    int top = qMax(48, h / 18);
+    int bottom = qMax(24, h / 30);
 #else
-    const int top = qMax(12, h / 30);
-    const int bottom = qMax(12, h / 40);
+    int top = qMax(12, h / 30);
+    int bottom = qMax(12, h / 40);
 #endif
+    // Never sit inside the notch / Dynamic Island / home-indicator bands.
+    side = qMax(side, qMax(safe.left(), safe.right()) + kSafePad);
+    top = qMax(top, safe.top() + kSafePad);
+    bottom = qMax(bottom, safe.bottom() + kSafePad);
     const int pad = qBound(88, w / 5, 120);
     const int pause = qBound(40, w / 13, 50);
     const int gap = 10;

@@ -54,6 +54,7 @@ public:
     QPointF shakeOffset() const { return currentShake; }
 
     void adaptToViewport(const QSize &viewport);
+    void setSafeAreaTop(qreal sceneUnits);
     void start();
     void togglePause();
     void pause();
@@ -162,6 +163,7 @@ private:
     int scoreTarget = 10;
     int spawnIntervalMs = 2000;
     bool paused = false;
+    qreal safeAreaTop = 0;
     bool running = false;
     bool bossActive = false;
     bool pendingBoss = false;

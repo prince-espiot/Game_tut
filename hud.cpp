@@ -71,7 +71,8 @@ Hud::Hud(QGraphicsItem *parent)
 
 QRectF Hud::boundingRect() const
 {
-    return QRectF(0, 0, viewW, 118);   // cached; see relayout()
+    // Starts above y=0 so the scrim can paint over the safe-area band the HUD is pushed out of.
+    return QRectF(0, -safeTop, viewW, 118 + safeTop);   // cached; see relayout()
 }
 
 QPainterPath Hud::shape() const
@@ -88,7 +89,7 @@ void Hud::paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidget *)
     // slab across the top. The readout keeps its contrast (text shadows are
     // skipped on phone builds, so some backing has to stay) while giving the
     // scene back the vertical space it was covering.
-    const QRectF plate(0, 0, GameConst::SceneWidth, 118);
+    const QRectF plate(0, -safeTop, GameConst::SceneWidth, 118 + safeTop);
     QLinearGradient scrim(plate.topLeft(), QPointF(plate.left(), plate.bottom()));
     scrim.setColorAt(0.0, QColor(4, 8, 18, 205));
     scrim.setColorAt(0.55, QColor(4, 8, 18, 88));
@@ -210,6 +211,17 @@ void Hud::setBest(int score)
 {
     bestScore = qMax(0, score);
     bestText->setPlainText(bestScore > 0 ? QStringLiteral("BEST  %1").arg(bestScore) : QString());
+}
+
+void Hud::setSafeTop(qreal sceneUnits)
+{
+    sceneUnits = qMax<qreal>(0, sceneUnits);
+    if (qAbs(sceneUnits - safeTop) < 0.5)
+        return;
+    prepareGeometryChange();
+    safeTop = sceneUnits;
+    setPos(0, safeTop);
+    update();
 }
 
 void Hud::relayout()
