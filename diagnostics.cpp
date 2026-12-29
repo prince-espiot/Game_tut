@@ -18,9 +18,26 @@
 #include <cstring>
 #include <exception>
 
-#include <execinfo.h>
 #include <fcntl.h>
+
+// POSIX on macOS / iOS / Linux. Windows has the same calls under underscore names and no
+// backtrace()/SIGBUS/SIGTRAP, so the crash dump there has everything except the native stack.
+#if defined(Q_OS_WIN)
+#include <io.h>
+#include <sys/stat.h>
+#define SB_STDERR_FD 2
+#define SB_WRITE(fd, ptr, len) ::_write((fd), (ptr), unsigned(len))
+#define SB_FSYNC(fd) ::_commit(fd)
+#define SB_OPEN_TRUNC(path) ::_open((path), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, _S_IREAD | _S_IWRITE)
+#else
+#include <execinfo.h>
 #include <unistd.h>
+#define SB_HAVE_BACKTRACE 1
+#define SB_STDERR_FD STDERR_FILENO
+#define SB_WRITE(fd, ptr, len) ::write((fd), (ptr), (len))
+#define SB_FSYNC(fd) ::fsync(fd)
+#define SB_OPEN_TRUNC(path) ::open((path), O_WRONLY | O_CREAT | O_TRUNC, 0644)
+#endif
 
 #if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
 #include <mach/mach.h>
@@ -52,16 +69,16 @@ void rawWrite(const char *text)
         return;
     const size_t len = strlen(text);
     if (g_logFd >= 0)
-        (void)!::write(g_logFd, text, len);
-    (void)!::write(STDERR_FILENO, text, len);
+        (void)!SB_WRITE(g_logFd, text, len);
+    (void)!SB_WRITE(SB_STDERR_FD, text, len);
 }
 
 void writeLine(const QString &line)
 {
     const QByteArray utf8 = line.toUtf8() + '\n';
     if (g_logFd >= 0)
-        (void)!::write(g_logFd, utf8.constData(), size_t(utf8.size()));
-    (void)!::write(STDERR_FILENO, utf8.constData(), size_t(utf8.size()));
+        (void)!SB_WRITE(g_logFd, utf8.constData(), size_t(utf8.size()));
+    (void)!SB_WRITE(SB_STDERR_FD, utf8.constData(), size_t(utf8.size()));
 }
 
 QString stamp()
@@ -127,15 +144,19 @@ void dumpCrashContext(const char *reason)
         rawWrite("\n");
     }
 
+#ifdef SB_HAVE_BACKTRACE
     rawWrite("backtrace:\n");
     void *frames[64];
     const int n = ::backtrace(frames, 64);
     if (g_logFd >= 0)
         ::backtrace_symbols_fd(frames, n, g_logFd);
-    ::backtrace_symbols_fd(frames, n, STDERR_FILENO);
+    ::backtrace_symbols_fd(frames, n, SB_STDERR_FD);
+#else
+    rawWrite("backtrace: not available on this platform\n");
+#endif
     rawWrite("!!! END CRASH\n");
     if (g_logFd >= 0)
-        ::fsync(g_logFd);
+        SB_FSYNC(g_logFd);
 }
 
 extern "C" void signalHandler(int sig)
@@ -143,11 +164,15 @@ extern "C" void signalHandler(int sig)
     const char *name = "unknown signal";
     switch (sig) {
     case SIGSEGV: name = "SIGSEGV (bad memory access)"; break;
+#ifndef Q_OS_WIN
     case SIGBUS:  name = "SIGBUS (bad address / alignment)"; break;
+#endif
     case SIGABRT: name = "SIGABRT (abort - often a Qt fatal or failed assert)"; break;
     case SIGILL:  name = "SIGILL (illegal instruction)"; break;
     case SIGFPE:  name = "SIGFPE (arithmetic fault)"; break;
+#ifndef Q_OS_WIN
     case SIGTRAP: name = "SIGTRAP"; break;
+#endif
     default: break;
     }
     dumpCrashContext(name);
@@ -228,10 +253,10 @@ void replayPreviousCrash(const QString &path)
 
     // Keep only the crash section so the console is not flooded.
     const qsizetype at = body.lastIndexOf(CrashMarker);
-    (void)!::write(STDERR_FILENO, "\n===== PREVIOUS SESSION ENDED IN A CRASH =====\n", 47);
+    (void)!SB_WRITE(SB_STDERR_FD, "\n===== PREVIOUS SESSION ENDED IN A CRASH =====\n", 47);
     const QByteArray tail = body.mid(at);
-    (void)!::write(STDERR_FILENO, tail.constData(), size_t(tail.size()));
-    (void)!::write(STDERR_FILENO, "===== END OF PREVIOUS CRASH =====\n\n", 35);
+    (void)!SB_WRITE(SB_STDERR_FD, tail.constData(), size_t(tail.size()));
+    (void)!SB_WRITE(SB_STDERR_FD, "===== END OF PREVIOUS CRASH =====\n\n", 35);
 }
 
 } // namespace
@@ -250,11 +275,14 @@ void install()
     // Show the previous crash before the file is reopened for truncation.
     replayPreviousCrash(g_logPath);
 
-    g_logFd = ::open(g_logPath.toLocal8Bit().constData(),
-                     O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    g_logFd = SB_OPEN_TRUNC(g_logPath.toLocal8Bit().constData());
 
     g_previousHandler = qInstallMessageHandler(messageHandler);
+#if defined(Q_OS_WIN)
+    for (int sig : {SIGSEGV, SIGABRT, SIGILL, SIGFPE})
+#else
     for (int sig : {SIGSEGV, SIGBUS, SIGABRT, SIGILL, SIGFPE, SIGTRAP})
+#endif
         ::signal(sig, signalHandler);
     std::set_terminate(terminateHandler);
 
