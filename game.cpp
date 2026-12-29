@@ -11,6 +11,7 @@
 #include "fx.h"
 #include "highscorestore.h"
 #include "diagnostics.h"
+#include "haptics.h"
 
 #include <QGraphicsScene>
 #include <QGraphicsRectItem>
@@ -367,6 +368,7 @@ void Game::damagePlayer(int amount)
         shieldMs = 0;
         invuln.restart();
         AudioManager::instance().playHit();
+        Haptics::blocked();
         updateStatusText();
         return;
     }
@@ -379,6 +381,7 @@ void Game::damagePlayer(int amount)
         invuln.restart();
         hitStop(GameConst::HitStopHurtMs);
         AudioManager::instance().playHit();
+        Haptics::blocked();
         shake(9);
         const QPointF at = m_player->sceneBoundingRect().center();
         spawnFloatingText(at + QPointF(0, -46), QStringLiteral("CLONE SHIELD"),
@@ -394,6 +397,7 @@ void Game::damagePlayer(int amount)
     tookHullDamage = true;
     m_hud->setHealth(m_hud->health() - amount);
     AudioManager::instance().playHit();
+    Haptics::hit();
     shake(12);
     hitFlashMs = 120;
     hitFlash->setVisible(true);
@@ -433,6 +437,8 @@ void Game::onEnemyKilled(Enemy *enemy, const QPointF &pos)
     if (boss)
         spawnShockwave(pos);
     AudioManager::instance().playExplosion(boss);
+    if (boss)
+        Haptics::bossDown();
 
     if (enemy->isGold()) {
         spawnPowerUpAt(pos);
@@ -474,6 +480,7 @@ void Game::applyPowerUp(PowerUp::Kind kind)
     if (applyingPowerUp)
         return;
     applyingPowerUp = true;
+    Haptics::pickup();
 
     QString label;
     QColor color(180, 220, 255);
@@ -1160,6 +1167,7 @@ void Game::beginDeathSequence()
     spawnDebris(pos, 8);
     AudioManager::instance().playExplosion(true);
     AudioManager::instance().playLose();
+    Haptics::gameOver();
     m_player->setVisible(false);
     m_player->resetState();
     breakCombo();
@@ -1184,6 +1192,7 @@ void Game::completeLevel()
     pendingBoss = false;
     spawnTimer->stop();
     AudioManager::instance().playLevelUp();
+    Haptics::levelUp();
     const int clearBonus = 10 + m_level * 5;
     addScore(clearBonus);
     if (m_player)
@@ -1732,6 +1741,7 @@ void Game::tryUnlockMedal(const QString &id, const QString &label)
         spawnFloatingText(m_player->sceneBoundingRect().center() + QPointF(0, -48),
                           label, QColor(255, 220, 90));
         AudioManager::instance().playLevelUp();
+        Haptics::levelUp();
     }
 }
 

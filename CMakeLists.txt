@@ -70,7 +70,16 @@ set(PROJECT_SOURCES
         gameoveroverlay.cpp
         touchcontrols.h
         touchcontrols.cpp
+        haptics.h
 )
+
+# Haptics: real feedback generators on iOS (Objective-C++), no-op stub elsewhere.
+if(IOS)
+    enable_language(OBJCXX)
+    list(APPEND PROJECT_SOURCES haptics_ios.mm)
+else()
+    list(APPEND PROJECT_SOURCES haptics_stub.cpp)
+endif()
 
 qt_add_resources(RESOURCES_DIR resources.qrc)
 
@@ -100,6 +109,10 @@ target_link_libraries(Game_tut PRIVATE
 if(TARGET Qt${QT_VERSION_MAJOR}::OpenGLWidgets)
     target_link_libraries(Game_tut PRIVATE Qt${QT_VERSION_MAJOR}::OpenGLWidgets)
     target_compile_definitions(Game_tut PRIVATE STAR_BATTLE_GL_VIEW)
+endif()
+
+if(IOS)
+    target_link_libraries(Game_tut PRIVATE "-framework UIKit")
 endif()
 
 set_target_properties(Game_tut PROPERTIES
