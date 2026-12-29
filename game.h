@@ -9,6 +9,7 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include "constants.h"
 #include "powerup.h"
 
 #include "enemy.h"
@@ -46,7 +47,14 @@ public:
     bool enemiesSeekPlayer() const { return m_level >= 2; }
     bool enemiesWeave() const { return m_level >= 3; }
     // Hit-stop wins over slow-mo: it is a hard freeze, not a slowdown.
-    qreal timeScale() const { return hitStopMs > 0 ? 0.0 : (slowMoMs > 0 ? 0.42 : 1.0); }
+    // Gameplay time scale: hit-stop / slow-mo, multiplied by how long the last frame really took
+    // relative to the 16 ms the per-tick speeds are tuned for. A late timer therefore moves things
+    // further instead of slowing the whole game down.
+    qreal timeScale() const { return (hitStopMs > 0 ? 0.0 : (slowMoMs > 0 ? 0.42 : 1.0)) * s_frameScale; }
+    // Real time since the previous frame, as a multiple of GameConst::TickMs (smoothed, clamped).
+    static qreal frameScale() { return s_frameScale; }
+    // The same, in whole milliseconds, for countdowns that used to subtract a fixed TickMs.
+    static int frameMs() { return s_frameMs; }
     int scoreMultiplier() const { return doubleScoreMs > 0 ? 2 : 1; }
     bool playerInvulnerable() const;
     bool isJammed(const QPointF &scenePos) const;
@@ -163,6 +171,9 @@ private:
     int scoreTarget = 10;
     int spawnIntervalMs = 2000;
     bool paused = false;
+    static inline qreal s_frameScale = 1.0;
+    static inline int s_frameMs = GameConst::TickMs;
+    qreal frameMsSmoothed = GameConst::TickMs;
     qreal safeAreaTop = 0;
     bool running = false;
     bool bossActive = false;

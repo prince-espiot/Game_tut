@@ -172,6 +172,10 @@ void Game::createWorld()
 
 void Game::start()
 {
+    frameClock.invalidate();
+    frameMsSmoothed = GameConst::TickMs;
+    s_frameScale = 1.0;
+    s_frameMs = GameConst::TickMs;
     running = true;
     paused = false;
     m_score = 0;
@@ -759,8 +763,16 @@ void Game::tick()
     // Frame timing and a once-a-second state sample. A long worst-frame is what
     // the iOS watchdog kills for; a falling memory headroom is what the memory
     // killer kills for. The two look identical from the outside.
-    if (frameClock.isValid())
-        Diag::noteFrameMs(int(frameClock.elapsed()));
+    if (frameClock.isValid()) {
+        const qint64 rawMs = frameClock.elapsed();
+        Diag::noteFrameMs(int(rawMs));
+        // Clamp so a stall (backgrounded app, debugger) cannot teleport everything,
+        // then smooth so per-frame timer jitter does not show up as judder.
+        const qreal clamped = qBound<qreal>(4.0, qreal(rawMs), 50.0);
+        frameMsSmoothed += (clamped - frameMsSmoothed) * 0.25;
+        s_frameScale = frameMsSmoothed / GameConst::TickMs;
+        s_frameMs = qMax(1, qRound(frameMsSmoothed));
+    }
     frameClock.restart();
     ++framesThisSecond;
     if (!heartbeatClock.isValid())
@@ -778,10 +790,10 @@ void Game::tick()
     }
 
     if (hitStopMs > 0)
-        hitStopMs = qMax(0, hitStopMs - GameConst::TickMs);
+        hitStopMs = qMax(0, hitStopMs - s_frameMs);
 
     if (odMs > 0) {
-        odMs -= GameConst::TickMs;
+        odMs -= s_frameMs;
         if (odMs <= 0) {
             odMs = 0;
             if (m_player)
@@ -793,7 +805,7 @@ void Game::tick()
     }
 
     if (dying) {
-        deathMs -= GameConst::TickMs;
+        deathMs -= s_frameMs;
     } else if (m_player && m_player->isVisible()) {
         m_player->tick();
         if (playerInvulnerable())
@@ -804,7 +816,7 @@ void Game::tick()
 
     if (!dying) {
         if (rapidFireMs > 0 && !loadoutHas(PowerUp::Kind::RapidFire)) {
-            rapidFireMs -= GameConst::TickMs;
+            rapidFireMs -= s_frameMs;
             if (rapidFireMs <= 0) {
                 rapidFireMs = 0;
                 m_player->setRapidFire(false);
@@ -812,7 +824,7 @@ void Game::tick()
             }
         }
         if (shieldMs > 0 && !loadoutHas(PowerUp::Kind::Shield)) {
-            shieldMs -= GameConst::TickMs;
+            shieldMs -= s_frameMs;
             if (shieldMs <= 0) {
                 shieldMs = 0;
                 m_player->setShielded(false);
@@ -820,7 +832,7 @@ void Game::tick()
             }
         }
         if (spreadShotMs > 0 && !loadoutHas(PowerUp::Kind::SpreadShot)) {
-            spreadShotMs -= GameConst::TickMs;
+            spreadShotMs -= s_frameMs;
             if (spreadShotMs <= 0) {
                 spreadShotMs = 0;
                 m_player->setSpreadShot(false);
@@ -828,7 +840,7 @@ void Game::tick()
             }
         }
         if (speedBoostMs > 0 && !loadoutHas(PowerUp::Kind::SpeedBoost)) {
-            speedBoostMs -= GameConst::TickMs;
+            speedBoostMs -= s_frameMs;
             if (speedBoostMs <= 0) {
                 speedBoostMs = 0;
                 m_player->setSpeedBoost(false);
@@ -836,21 +848,21 @@ void Game::tick()
             }
         }
         if (slowMoMs > 0 && !loadoutHas(PowerUp::Kind::SlowMo)) {
-            slowMoMs -= GameConst::TickMs;
+            slowMoMs -= s_frameMs;
             if (slowMoMs <= 0) {
                 slowMoMs = 0;
                 updateStatusText();
             }
         }
         if (doubleScoreMs > 0 && !loadoutHas(PowerUp::Kind::DoubleScore)) {
-            doubleScoreMs -= GameConst::TickMs;
+            doubleScoreMs -= s_frameMs;
             if (doubleScoreMs <= 0) {
                 doubleScoreMs = 0;
                 updateStatusText();
             }
         }
         if (plasmaMs > 0 && !loadoutHas(PowerUp::Kind::Plasma)) {
-            plasmaMs -= GameConst::TickMs;
+            plasmaMs -= s_frameMs;
             if (plasmaMs <= 0) {
                 plasmaMs = 0;
                 m_player->setPlasma(false);
@@ -858,7 +870,7 @@ void Game::tick()
             }
         }
         if (novaMs > 0 && !loadoutHas(PowerUp::Kind::Nova)) {
-            novaMs -= GameConst::TickMs;
+            novaMs -= s_frameMs;
             if (novaMs <= 0) {
                 novaMs = 0;
                 m_player->setNova(false);
@@ -868,12 +880,12 @@ void Game::tick()
         if (!clones.isEmpty())
             tickClones();
         if (comboMs > 0) {
-            comboMs -= GameConst::TickMs;
+            comboMs -= s_frameMs;
             if (comboMs <= 0)
                 breakCombo();
         }
         if (grazeCoolMs > 0)
-            grazeCoolMs -= GameConst::TickMs;
+            grazeCoolMs -= s_frameMs;
         checkSetPieces();
         tickSetPieces();
         if (!dailyMedalGiven && m_score >= GameConst::dailyScoreTarget()) {
@@ -890,7 +902,7 @@ void Game::tick()
     }
 
     if (warningMs > 0) {
-        warningMs -= GameConst::TickMs;
+        warningMs -= s_frameMs;
         if (warningMs <= 0) {
             warningMs = 0;
             pendingBoss = false;
@@ -904,7 +916,7 @@ void Game::tick()
     }
 
     if (shakeMs > 0) {
-        shakeMs -= GameConst::TickMs;
+        shakeMs -= s_frameMs;
         currentShake = QPointF(QRandomGenerator::global()->bounded(-shakeIntensity, shakeIntensity + 1),
                                QRandomGenerator::global()->bounded(-shakeIntensity, shakeIntensity + 1));
         if (shakeMs <= 0)
@@ -913,13 +925,13 @@ void Game::tick()
     }
 
     if (hitFlashMs > 0) {
-        hitFlashMs -= GameConst::TickMs;
+        hitFlashMs -= s_frameMs;
         if (hitFlashMs <= 0)
             hitFlash->setVisible(false);
     }
 
     if (bannerMs > 0) {
-        bannerMs -= GameConst::TickMs;
+        bannerMs -= s_frameMs;
         const int elapsed = bannerDuration - bannerMs;
         const qreal s = elapsed < 200 ? 1.16 - elapsed / 200.0 * 0.16 : 1.0;
         waveBanner->setScale(s);
@@ -1604,13 +1616,13 @@ void Game::tickSetPieces()
 {
     const bool hold = pendingClear || pendingBoss || bossActive;
     if (goldDelayMs > 0) {
-        goldDelayMs -= GameConst::TickMs;
+        goldDelayMs -= s_frameMs;
         if (goldDelayMs <= 0 && !hold)
             spawnGoldShip();
     }
     if (stormMs > 0) {
-        stormMs -= GameConst::TickMs;
-        stormTick += GameConst::TickMs;
+        stormMs -= s_frameMs;
+        stormTick += s_frameMs;
         if (stormTick >= 160) {
             stormTick = 0;
             if (!hold)
@@ -1618,7 +1630,7 @@ void Game::tickSetPieces()
         }
     }
     if (quietMs > 0) {
-        quietMs -= GameConst::TickMs;
+        quietMs -= s_frameMs;
         if (quietMs <= 0 && !paused && running && !dying && !hold && !midBossActive)
             spawnTimer->start(spawnIntervalMs);
     }

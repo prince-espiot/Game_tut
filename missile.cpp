@@ -148,7 +148,7 @@ void Missile::move()
         }
     }
 
-    lifeMs -= GameConst::TickMs;
+    lifeMs -= Game::frameMs();
     if (lifeMs <= 0) {
         detonate();
         return;
@@ -158,7 +158,7 @@ void Missile::move()
     const bool jammed = game && game->isJammed(sceneBoundingRect().center());
     if (!jammed) {
         // Retarget often so the missile can switch to denser / higher-damage clusters.
-        retargetMs -= GameConst::TickMs;
+        retargetMs -= Game::frameMs();
         if (!target || retargetMs <= 0) {
             acquireTarget();
             retargetMs = 140;

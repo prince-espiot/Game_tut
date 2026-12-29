@@ -16,7 +16,7 @@ Priority: **P0** blocks shipping, **P1** expected by players or App Review, **P2
 
 ## P1: expected on modern iOS
 - [x] **Safe areas**: HUD and touch controls respect the system safe-area insets (notch, Dynamic Island, home indicator)
-- [ ] **Frame-rate independence**: the game steps once per 16 ms timer tick (`GameConst::TickMs`), so speed depends on timer accuracy. Use a fixed-timestep accumulator driven by elapsed time, and render at 60/120 Hz (ProMotion)
+- [x] **Frame-rate independence**: movement and countdowns use measured frame time (`Game::frameScale()` / `frameMs()`). Still to do: tick at the display refresh rate for 120 Hz ProMotion (needs `CADisableMinimumFrameDurationOnPhone`)
 - [ ] **Haptics** on hit, pickup, boss (needs a small Objective-C++ shim: `UIImpactFeedbackGenerator`)
 - [ ] Pause audio on background and resume on return; handle audio-session interruptions
 - [ ] Save and resume the run if the OS kills the app in the background

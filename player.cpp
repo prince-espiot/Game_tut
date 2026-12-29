@@ -135,7 +135,8 @@ void Player::tick()
 
     qreal dx = 0;
     qreal dy = 0;
-    const qreal moveSpeed = speedBoost ? speed * 1.45 : speed;
+    const qreal frames = Game::frameScale();   // real frame time vs the 16 ms the speeds are tuned for
+    const qreal moveSpeed = (speedBoost ? speed * 1.45 : speed) * frames;
     if (pressedKeys.contains(Qt::Key_Left) || pressedKeys.contains(Qt::Key_A) || moveLeft)
         dx -= moveSpeed;
     if (pressedKeys.contains(Qt::Key_Right) || pressedKeys.contains(Qt::Key_D) || moveRight)
@@ -151,14 +152,14 @@ void Player::tick()
     if (followTarget) {
         const QPointF c = sceneBoundingRect().center();
         const QPointF delta = targetPos - c;
-        const qreal catchUp = isPhoneBuild() ? 0.92 : 0.55;
+        const qreal catchUp = 1.0 - qPow(1.0 - (isPhoneBuild() ? 0.92 : 0.55), frames);
         const qreal cap = moveSpeed * (isPhoneBuild() ? 3.4 : 1.9);
         dx += qBound(-cap, delta.x() * catchUp, cap);
         dy += qBound(-cap, delta.y() * catchUp, cap);
     }
 
     if (recoilTicks > 0) {
-        dy += 3;
+        dy += 3 * frames;
         --recoilTicks;
     }
 
@@ -170,7 +171,8 @@ void Player::tick()
         targetTilt = 14;
     else if (dx < -0.8)
         targetTilt = -14;
-    tilt = tilt * 0.72 + targetTilt * 0.28;
+    const qreal tiltKeep = qPow(0.72, frames);
+    tilt = tilt * tiltKeep + targetTilt * (1.0 - tiltKeep);
     setRotation(tilt);
 
     clampToScene();
@@ -180,7 +182,7 @@ void Player::tick()
         Game::instance()->spawnAfterimage(this);
 
     if (missileGapMs > 0)
-        missileGapMs -= GameConst::TickMs;
+        missileGapMs -= Game::frameMs();
 
     if (firing || autoFire)
         fire();
@@ -461,13 +463,14 @@ bool PlayerClone::tick(Player *host, bool pinned)
         if (remain < 2000)
             remain = GameConst::CloneAssistMs;
     } else {
-        remain -= GameConst::TickMs;
+        remain -= Game::frameMs();
     }
     if (remain <= 0)
         return false;
     if (!host || !host->isVisible())
         return true;
-    phase += 0.18;
+    const qreal frames = Game::frameScale();
+    phase += 0.18 * frames;
     // side encodes both direction and rank (-1, +1, -2, +2, ...) so a wing of
     // any size fans out and staggers back instead of stacking on one spot.
     const qreal rank = qMax(1.0, qAbs(side));
@@ -476,7 +479,8 @@ bool PlayerClone::tick(Player *host, bool pinned)
     // Keep the outer ranks on screen; the host is clamped but its escorts are not.
     wantX = qBound(-10.0, wantX, GameConst::SceneWidth - boundingRect().width() + 10);
     const qreal wantY = host->pos().y() + 12 + (rank - 1) * 15 + 4 * qSin(phase);
-    setPos(x() * 0.28 + wantX * 0.72, y() * 0.28 + wantY * 0.72);
+    const qreal follow = qPow(0.28, frames);   // fraction of the old position kept this frame
+    setPos(x() * follow + wantX * (1.0 - follow), y() * follow + wantY * (1.0 - follow));
     setRotation(host->rotation() * 0.85);
     syncLaser(host);
     qreal pulse = 0.55 + 0.22 * (0.5 + 0.5 * qSin(phase * 1.6));

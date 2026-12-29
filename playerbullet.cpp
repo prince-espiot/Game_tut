@@ -142,7 +142,8 @@ void PlayerBullet::move()
         return;
     }
 
-    setPos(x() + vx, y() - 18);
+    const qreal frames = Game::frameScale();
+    setPos(x() + vx * frames, y() - 18 * frames);
     if (y() + boundingRect().height() < 0)
         retireItem(this);
 }

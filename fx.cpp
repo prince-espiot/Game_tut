@@ -89,7 +89,7 @@ void FloatingText::advanceFx(int dtMs)
 {
     accMs += dtMs;
     while (accMs >= GameConst::TickMs) {
-        accMs -= GameConst::TickMs;
+        accMs -= Game::frameMs();
         setPos(x(), y() - 1.7);
         setOpacity(opacity() - 0.028);
         if (opacity() <= 0.05) {
@@ -175,7 +175,7 @@ void Shockwave::advanceFx(int dtMs)
 {
     accMs += dtMs;
     while (accMs >= GameConst::TickMs) {
-        accMs -= GameConst::TickMs;
+        accMs -= Game::frameMs();
         prepareGeometryChange();
         radius += 26;
         opacity -= 0.055;
@@ -210,7 +210,7 @@ void DebrisBit::advanceFx(int dtMs)
 {
     accMs += dtMs;
     while (accMs >= GameConst::TickMs) {
-        accMs -= GameConst::TickMs;
+        accMs -= Game::frameMs();
         vel.ry() += 0.18;
         setPos(pos() + vel);
         setRotation(rotation() + spin);
@@ -301,7 +301,7 @@ void GlowFlash::advanceFx(int dtMs)
 {
     accMs += dtMs;
     while (accMs >= GameConst::TickMs) {
-        accMs -= GameConst::TickMs;
+        accMs -= Game::frameMs();
         life -= 0.075;
         if (life <= 0.02) {
             selfDestruct(this);
@@ -411,11 +411,11 @@ void AtmosphereOverlay::tick()
         dirty = true;
     }
     if (pickupMs > 0) {
-        pickupMs -= GameConst::TickMs;
+        pickupMs -= Game::frameMs();
         dirty = true;
     }
     if (wipeMs > 0) {
-        wipeMs -= GameConst::TickMs;
+        wipeMs -= Game::frameMs();
         dirty = true;
     }
     if (dirty)

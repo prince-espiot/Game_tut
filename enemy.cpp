@@ -357,7 +357,7 @@ void Enemy::move()
     tickSpecial();
     const QRectF vis = sceneBoundingRect();
     if (vis.bottom() > 16 && vis.top() < GameConst::SceneHeight - 8)
-        onScreenMs += GameConst::TickMs;
+        onScreenMs += Game::frameMs();
     else if (onScreenMs < GameConst::EnemyFireDelayMs)
         onScreenMs = 0;
 
@@ -365,7 +365,7 @@ void Enemy::move()
         setPos(x() + speedX * scale, y() + qSin(weavePhase) * 0.6);
         weavePhase += 0.16 * scale;
         if (lifeMs > 0) {
-            lifeMs -= GameConst::TickMs;
+            lifeMs -= Game::frameMs();
             if (lifeMs <= 0 || x() < -90 || x() > GameConst::SceneWidth + 90)
                 retireItem(this);
         }
@@ -404,7 +404,7 @@ void Enemy::move()
         setPos(nx, y() + step);
         clampToScene(false);
         if (type == Type::Ace && lifeMs > 0) {
-            lifeMs -= GameConst::TickMs;
+            lifeMs -= Game::frameMs();
             if (lifeMs <= 0) {
                 if (game)
                     game->onAceFled();
