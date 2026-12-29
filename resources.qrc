@@ -59,8 +59,4 @@
         <file alias="fire18.png">Resources/studio/effects/fire18.png</file>
         <file alias="fire19.png">Resources/studio/effects/fire19.png</file>
     </qresource>
-    <qresource prefix="/images">
-        <file>Resources/backgroundresized.png</file>
-        <file>Resources/red_hearts.png</file>
-    </qresource>
 </RCC>
