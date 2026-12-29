@@ -1,5 +1,15 @@
 cmake_minimum_required(VERSION 3.16)
 
+# Build macOS apps as universal (Intel x86_64 + Apple Silicon arm64) unless the caller chose architectures.
+# Must be set before project(). iOS builds are left alone.
+# (The iOS toolchain is only read at project(), so detect iOS from its path or sysroot here.)
+if(CMAKE_HOST_APPLE AND NOT CMAKE_OSX_ARCHITECTURES
+   AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS"
+   AND NOT CMAKE_TOOLCHAIN_FILE MATCHES "/ios/"
+   AND NOT CMAKE_OSX_SYSROOT MATCHES "iphone")
+    set(CMAKE_OSX_ARCHITECTURES "x86_64;arm64" CACHE STRING "Build architectures for macOS")
+endif()
+
 project(Game_tut VERSION 0.2 LANGUAGES CXX)
 
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
