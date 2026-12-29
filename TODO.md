@@ -9,7 +9,7 @@ Priority: **P0** blocks shipping, **P1** expected by players or App Review, **P2
 - [x] Stale local databases removed from git, README added
 
 ## P0: legal and release blockers
-- [ ] **Replace "Shatta Wale - Kakai.mp3"** (commercial track, used via `resources.qrc` / `audiomanager.cpp`) with CC0 or licensed music, and remove it from git history if it is not yours (`git filter-repo`)
+- [x] Replaced the commercial track with CC0 "Space Battle" by MintoDog. Still to do: purge the old mp3 from git history (`git filter-repo`) if you do not hold the rights
 - [ ] Audit the remaining art in `Resources/` (`pngfind.com-*`, flags, `joe-mcdaniel-…unsplash.jpg`, `jetenemy.png`): record source and license for each in a `CREDITS.md`, or replace
 - [ ] Add a LICENSE for the code itself
 - [ ] Privacy: the app collects nothing today; keep it that way or add a privacy manifest (`PrivacyInfo.xcprivacy`) listing any API use

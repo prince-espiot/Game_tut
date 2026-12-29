@@ -1,7 +1,7 @@
 <RCC>
     <qresource prefix="/sounds">
         <file alias="music.mp3">Resources/studio/music/space_loop.mp3</file>
-        <file alias="kakai.mp3">Resources/studio/music/Shatta Wale - Kakai.mp3</file>
+        <file alias="battle.mp3">Resources/studio/music/space_battle.mp3</file>
         <file alias="laser.wav">Resources/studio/sfx/laser.wav</file>
         <file alias="laser_plasma.wav">Resources/studio/sfx/laser_plasma.wav</file>
         <file alias="laser_nova.wav">Resources/studio/sfx/laser_nova.wav</file>

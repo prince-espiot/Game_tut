@@ -68,7 +68,7 @@ AudioManager::AudioManager(QObject *parent)
 void AudioManager::bindMusicSource()
 {
     const QStringList candidates{
-        QStringLiteral(":/sounds/kakai.mp3"),
+        QStringLiteral(":/sounds/battle.mp3"),
         QStringLiteral(":/sounds/music.mp3"),
     };
     QString resource;
