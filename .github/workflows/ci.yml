@@ -12,9 +12,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install Qt
+        # Qt 6.8 links Apple's removed AGL framework and fails on current macOS runners; use a newer Qt.
         uses: jurplel/install-qt-action@v4
         with:
-          version: "6.8.*"
+          version: "6.10.*"
           modules: qtmultimedia
           cache: true
       - name: Configure (universal x86_64 + arm64)
