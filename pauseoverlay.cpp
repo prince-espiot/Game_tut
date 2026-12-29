@@ -1,5 +1,7 @@
 #include "pauseoverlay.h"
 #include "audiomanager.h"
+#include "constants.h"
+#include "haptics.h"
 
 #include <QLabel>
 #include <QPushButton>
@@ -21,6 +23,12 @@ PauseOverlay::PauseOverlay(QWidget *parent)
     padsBox = new QCheckBox(QStringLiteral("On-screen controls"));
     padsBox->setChecked(QSettings().value(QStringLiteral("touch/showPads"), true).toBool());
 
+    // Haptics only exist on touch devices, so the switch is only offered there.
+    if (usesTouchUi()) {
+        hapticsBox = new QCheckBox(QStringLiteral("Haptic feedback"));
+        hapticsBox->setChecked(Haptics::enabled());
+    }
+
     auto *layout = new QVBoxLayout(this);
     layout->setAlignment(Qt::AlignCenter);
     layout->addStretch();
@@ -30,6 +38,8 @@ PauseOverlay::PauseOverlay(QWidget *parent)
     layout->addWidget(menuBtn);
     layout->addWidget(muteBox, 0, Qt::AlignCenter);
     layout->addWidget(padsBox, 0, Qt::AlignCenter);
+    if (hapticsBox)
+        layout->addWidget(hapticsBox, 0, Qt::AlignCenter);
     layout->addStretch();
     layout->setSpacing(12);
 
@@ -37,6 +47,13 @@ PauseOverlay::PauseOverlay(QWidget *parent)
     connect(menuBtn, &QPushButton::clicked, this, &PauseOverlay::menuClicked);
     connect(muteBox, &QCheckBox::toggled, this, &PauseOverlay::muteToggled);
     connect(padsBox, &QCheckBox::toggled, this, &PauseOverlay::padsToggled);
+    if (hapticsBox) {
+        connect(hapticsBox, &QCheckBox::toggled, this, [](bool on) {
+            Haptics::setEnabled(on);
+            if (on)
+                Haptics::pickup(); // a small tap confirms it is on
+        });
+    }
 }
 
 void PauseOverlay::refreshControlState()

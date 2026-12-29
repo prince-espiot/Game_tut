@@ -23,6 +23,7 @@ signals:
 private:
     QCheckBox *muteBox = nullptr;
     QCheckBox *padsBox = nullptr;
+    QCheckBox *hapticsBox = nullptr;
 };
 
 #endif
