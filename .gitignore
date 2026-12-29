@@ -129,3 +129,8 @@ build-Game-tut
 /cmake_install.cmake
 CMakeLists.txt.user*
 .qtcreator/
+
+# Local databases (high scores live in the app data folder at runtime)
+/gamedb
+/gamedb.db
+*.db

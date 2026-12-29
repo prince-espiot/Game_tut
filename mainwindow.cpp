@@ -15,6 +15,7 @@
 #include <QCloseEvent>
 #include <QResizeEvent>
 #include <QApplication>
+#include <QGuiApplication>
 #include <QPainter>
 #include <QSizePolicy>
 #include <QSettings>
@@ -262,6 +263,13 @@ MainWindow::MainWindow(const QString &playerName, QWidget *parent)
 
     connect(game, &Game::gameOver, this, &MainWindow::onGameOver);
     connect(game, &Game::pausedChanged, this, &MainWindow::onPausedChanged);
+    // Pause automatically when the app loses the foreground (phone call, app switch,
+    // lock screen, Mission Control...). Resuming stays a deliberate player action.
+    connect(qApp, &QGuiApplication::applicationStateChanged, this,
+            [this](Qt::ApplicationState state) {
+        if (state != Qt::ApplicationActive && game->isRunning() && !game->isPaused())
+            game->pause();
+    });
     connect(view, &GameView::dragAt, this, [this](const QPointF &pos) {
         if (game->isRunning() && !game->isPaused() && game->player())
             game->player()->setTargetPos(pos + QPointF(0, -64));
